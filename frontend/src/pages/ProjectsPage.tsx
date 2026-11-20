@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { api, type Project } from '../api'
 import { useTitle } from '../identity'
 import WeekCard from '../components/WeekCard'
@@ -10,6 +10,8 @@ export default function ProjectsPage() {
   const [code, setCode] = useState('')
   const [name, setName] = useState('')
   const [error, setError] = useState('')
+  const [demoBusy, setDemoBusy] = useState(false)
+  const navigate = useNavigate()
 
   useTitle('Projects')
   const load = () => api.get<Project[]>('projects/').then(setProjects).catch(e => setError(e.message))
@@ -25,10 +27,17 @@ export default function ProjectsPage() {
     } catch (err) { setError((err as Error).message) }
   }
 
+  async function demo() {
+    setDemoBusy(true); setError('')
+    try { const p = await api.post<{ id: number }>('demo/', {}); navigate(`/p/${p.id}`) }
+    catch (err) { setError((err as Error).message); setDemoBusy(false) }
+  }
+
   return (
     <div className="page">
       <div className="page-head">
         <h1>Projects</h1>
+        <button className="ghost small" disabled={demoBusy} onClick={demo} title="A filled-in example project of your own (an esterification with HPLC and UV-vis data) to try things on">{demoBusy ? 'Making the demo…' : 'Try a demo project'}</button>
         <button className={showNew ? '' : 'primary'} onClick={() => setShowNew(v => !v)}>{showNew ? 'Cancel' : '＋ New project'}</button>
       </div>
       {showNew && (
@@ -41,7 +50,7 @@ export default function ProjectsPage() {
       {error && <p className="error">{error}</p>}
       <WeekCard />
       {projects === null ? <p className="muted">Loading…</p> : projects.length === 0 ? (
-        <div className="card empty"><div className="big">⚗</div>No projects yet. Create one, or ask a project owner to add you.</div>
+        <div className="card empty"><div className="big">⚗</div>No projects yet. Create one, ask a project owner to add you, or <button className="link" onClick={demo}>look around in a demo project</button>.</div>
       ) : (
         <div className="grid">
           {projects.map(p => (

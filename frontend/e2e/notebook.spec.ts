@@ -206,3 +206,27 @@ test('an administrator makes an account; the newcomer logs in on a phone and cha
   await expect(p.getByText('Password changed.')).toBeVisible()
   await phone.close()
 })
+
+test('demo project, dashboard, quick jump, timer, feedback', async ({ page }) => {
+  await login(page, 'bruno')
+  await page.getByRole('button', { name: 'Try a demo project' }).click()
+  await expect(page.getByRole('heading', { name: /Demo: methyl benzoate/ })).toBeVisible({ timeout: 30_000 })
+  await page.getByRole('button', { name: 'Dashboard' }).click()
+  await expect(page.locator('.stat').filter({ hasText: 'Average yield' })).toContainText('78 %')
+  // Ctrl+K: jump to the demo's sample by its code
+  await page.keyboard.press('Control+k')
+  const code = (await page.locator('.dashboard a.code').first().textContent())!.replace(/-\d+$/, '')   // DEMO or DEMO2…
+  await page.getByLabel('Jump to').fill(`${code}-001-1`)
+  await expect(page.locator('.jump-list li').first()).toContainText(`${code}-001-1`)
+  await page.getByLabel('Jump to').press('Enter')
+  await expect(page.getByRole('heading', { name: `${code}-001-1` })).toBeVisible()
+  // the finished entry shows its timer as a record
+  await page.getByRole('link', { name: `${code}-001`, exact: true }).first().click()
+  await expect(page.locator('.timer-block')).toContainText('Reflux')
+  await expect(page.locator('.timer-block')).toContainText('→')
+  // feedback from the top bar
+  await page.getByRole('button', { name: 'Feedback' }).click()
+  await page.locator('.feedback-menu textarea').fill('The demo is helpful')
+  await page.locator('.feedback-menu').getByRole('button', { name: 'Send' }).click()
+  await expect(page.locator('.feedback-menu')).toContainText('Sent')
+})

@@ -427,3 +427,20 @@ class Calibration(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+
+
+class Feedback(models.Model):
+    """A tester's remark sent with the 💬 button: what they wrote, the page they were on, their browser and screen.
+    Lab administrators read them on the Feedback page and mark them done."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+', null=True)
+    text = models.TextField()
+    page = models.CharField(max_length=500, blank=True)
+    user_agent = models.CharField(max_length=400, blank=True)
+    screen = models.CharField(max_length=40, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    done_at = models.DateTimeField(null=True, blank=True)
+    done_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+', null=True, blank=True)
+    note = models.TextField(blank=True, help_text="The administrator's answer or what was done")
+
+    class Meta:
+        ordering = ['-created_at']

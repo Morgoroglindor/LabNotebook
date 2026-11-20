@@ -74,7 +74,11 @@ class AccountViewSet(viewsets.ViewSet):
                 Membership.objects.create(project=project, user=u, role=role)
             audit(request.user, 'account created', project=project, username=username, name=u.get_full_name(),
                   administrator=u.is_staff, **({'role': role} if project else {}))
-        return Response({**account(u), 'password': password}, status=201)
+        demo = None
+        if d.get('demo'):
+            from .demo import make_demo_project
+            demo = make_demo_project(u)[0].code
+        return Response({**account(u), 'password': password, 'demo': demo}, status=201)
 
     def partial_update(self, request, pk=None):
         _require_admin(request)

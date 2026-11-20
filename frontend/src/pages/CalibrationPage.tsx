@@ -101,7 +101,7 @@ export default function CalibrationPage() {
               { x: xs.map(r => r.conc), y: xs.map(r => r.value), type: 'scatter', mode: 'markers', marker: { size: 8, color: '#1F6F78' }, name: 'standards' },
               { x: [0, xmax], y: [f.intercept, f.intercept + f.slope * xmax], type: 'scatter', mode: 'lines', line: { color: fc.ink, width: 1.2 }, name: 'fit' },
               { x: unk.filter(u => u.conc != null).map(u => u.conc! / (u.dilution || 1)), y: unk.filter(u => u.conc != null).map(u => u.value), type: 'scatter', mode: 'markers',
-                marker: { size: 9, symbol: 'diamond', color: '#F2A93B' }, name: 'unknowns' },
+                marker: { size: 9, symbol: 'diamond', color: '#F06A2A' }, name: 'unknowns' },
             ]} layout={{ xaxis: { title: { text: `Concentration (${cal.unit})` } }, yaxis: { title: { text: cal.kind === 'lc' ? 'Peak area (mAU·s)' : `A(${cal.nm} nm)` } },
               margin: { l: 60, r: 14, t: 10, b: 44 }, hovermode: 'closest' }} grid />
             <p className="small" style={{ margin: '.3rem 0 0' }}>y = {f.slope.toPrecision(4)}·c {f.intercept >= 0 ? '+' : '−'} {Math.abs(f.intercept).toPrecision(3)} · R² = {f.r2?.toFixed(4)} · {f.n} standards ({f.range[0]}–{f.range[1]} {cal.unit})</p>

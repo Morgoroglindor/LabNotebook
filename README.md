@@ -107,6 +107,23 @@ the lab's own programs:
   changes their own password by clicking their name. All of it is in the audit trail. `/admin/` is still there.
 - **Phones and tablets**: every page fits a phone screen (wide tables scroll sideways); at the bench a phone opens a
   sample from its label's QR code and adds photos (📷) to an entry.
+- **Feedback** (💬 in the top bar): testers write what is odd, missing or nice; it goes to the administrators' 🔔 with
+  the page, browser and screen size. The Feedback page (from Accounts / Status) lists them; "Mark done" (with a note)
+  tells the sender.
+- **Demo project**: "Try a demo project" on the home page (or a tick when an administrator makes an account) gives a
+  project of one's own (DEMO, DEMO2, …) with a finished esterification (drawing, stoichiometry, conditions, a timer),
+  a sample with an HPLC-PDA run and a UV-vis spectrum, and a planned repeat. The instrument files are generated
+  (`backend/notebook/demo.py`), not real data.
+- **Timers** (⏱ in the editor: "Reflux 3 h", "Stir 45 min"): a block in the text with Start / Stop; it counts down in
+  the entry and in the top bar on any page, rings and notifies when done, and records when it ran and who started it
+  (in the history, search and signed archive). A repeat keeps the timer, not its run.
+- **Dashboard** (project tab): entries, samples without data, average yield, people active; entries per week per
+  person; yields over time; what is still open (oldest first) and done-but-unsigned entries.
+- **Keyboard**: `Ctrl+K` jumps to any code, title, sample, file or project; `/` search; `n` new entry on a project;
+  `Ctrl+S` save; `Ctrl+Enter` save and back to the project; `?` lists them.
+- **Offline drafts**: unsaved changes are also kept in the browser until the server has them. With no connection the
+  entry says "Offline · kept on this device" and sends them when it is back; changes left in a closed tab are restored
+  and saved when the entry is opened again (or, if someone saved since, offered: use mine / discard mine).
 - **Automatic checks**: `.github/workflows/checks.yml` runs the backend tests, the type check / build and the browser
   tests on GitHub at every push.
 
@@ -164,26 +181,51 @@ python tools/sync_readers.py          copies LC viewer / Xpectra readers into ba
 node tools/sync_kekulex.mjs           copies Kekulex's web app into frontend/public/kekulex and adds the bridge
 ```
 
-The icon (a notebook page with a flask, on the notebook's teal, in the family of the LC viewer / Xpectra / Kekulex icons)
+The icon (a notebook page with a flask and an orange bookmark, on the notebook's graphite, in the family of the LC viewer / Xpectra / Kekulex icons)
 is drawn by `tools/make_icon.py` (Pillow; LC viewer's .venv has it) into `frontend/public` (SVG, PNGs, favicon.ico,
 web-app manifest).
 
 Run the tests, commit the copies. Files already uploaded can be read again from their page ("Read again"). Each
 dataset records which reader version read it (`LC viewer 1.4.1 (fe5efe1)`).
 
-## Put it on a cloud server
+## Put it on a cloud server (a permanent address)
 
-Any Linux VM with 2 GB+ RAM (Hetzner, DigitalOcean, AWS Lightsail …), Docker installed, a domain name pointing at it,
-ports 80 and 443 open.
+1. **Rent a server**: any Linux VM with 2 GB+ RAM, Ubuntu 24.04 (Hetzner CX22 about €4/month, DigitalOcean, AWS
+   Lightsail …). When creating it, add your SSH public key (make one on this PC with `ssh-keygen -t ed25519`; the
+   public key is `%USERPROFILE%\.ssh\id_ed25519.pub`). Note its IP address.
+2. **Send the notebook there** from this PC (commit first: what is committed is sent):
 
-```
-git clone <this repository> /opt/labnotebook && cd /opt/labnotebook
-cp .env.example .env            # fill in DOMAIN, DJANGO_SECRET_KEY, POSTGRES_PASSWORD
-docker compose up -d --build
-docker compose exec backend python manage.py createsuperuser
-```
+   ```
+   powershell -ExecutionPolicy Bypass -File tools\deploy\send_to_server.ps1 -Server root@<IP> -WithData
+   ```
 
-Caddy gets the HTTPS certificate by itself. Then make accounts at `https://<domain>/admin/`.
+   `-WithData` brings this PC's Docker notebook (accounts, projects, entries, files, history); leave it out to start
+   empty, then make the first account with the command it prints. The server installs Docker, writes `.env` with new
+   random secrets, starts everything, opens only ports 22/80/443, and backs up every night at 03:00.
+3. **Open `https://<IP>.sslip.io`**: sslip.io is a free name that points at the IP, so Caddy gets a real certificate
+   without buying a domain. With your own domain, point its DNS A record at the server and add `-Domain <name>`.
+
+Run step 2 again (without `-WithData`) to update the server to the latest commit; its data stays. Testers keep the same
+link, and the PC can be off. Copy the server's `backups/` elsewhere from time to time (e.g. with rclone to Google
+Drive), since a backup on the same disk does not survive losing the server.
+
+By hand instead: copy the repository to `/opt/labnotebook`, then `sh deploy/server-setup.sh [domain]` as root.
+
+### Free: Oracle Cloud "Always Free"
+
+1. Sign up at cloud.oracle.com (a card is asked for identity, not charged on Always Free). The **home region** is
+   chosen at sign-up and cannot be changed: take the one nearest the lab (e.g. Brazil East, São Paulo).
+2. **Compute → Instances → Create instance**: image *Canonical Ubuntu 24.04* (not "Minimal"), shape
+   *Ampere → VM.Standard.A1.Flex* with 2 OCPUs and 12 GB (free up to 4 OCPUs / 24 GB in total), "Assign a public IPv4
+   address" on, and under *Add SSH keys* paste your `id_ed25519.pub`. If it says "Out of capacity", try another
+   availability domain or again later.
+3. **Open the web ports in the cloud's own firewall**: the instance's subnet → *Security Lists* → *Default security
+   list* → *Add Ingress Rules*: source `0.0.0.0/0`, TCP, destination ports `80,443`; and one more for UDP `443`.
+   (The setup script opens them on the server itself.)
+4. Send the notebook as above, with the user `ubuntu`: `-Server ubuntu@<IP>`.
+
+Oracle may reclaim Always Free instances that stay nearly idle for 7 days; upgrading the account to "Pay As You Go"
+avoids that and still costs nothing while you stay within the Always Free limits.
 
 ### Trying the server setup on this PC
 

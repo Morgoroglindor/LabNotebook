@@ -9,7 +9,7 @@ interface Account {
   is_staff: boolean; is_active: boolean; last_login: string | null; date_joined: string
   projects: { id: number; code: string; role: string }[]
 }
-const blank = { username: '', first_name: '', last_name: '', email: '', is_staff: false, project: '', role: 'member' }
+const blank = { username: '', first_name: '', last_name: '', email: '', is_staff: false, project: '', role: 'member', demo: true }
 
 /** For lab administrators: make accounts (with a first password to hand over), reset passwords, deactivate people who
  * left. Their entries, signatures and history stay. */
@@ -49,7 +49,7 @@ export default function AccountsPage() {
   return (
     <div className="page">
       <div className="page-head"><h1>Accounts</h1><span className="muted small">{accounts?.filter(a => a.is_active).length ?? '…'} active</span>
-        <Link className="button small ghost" to="/status">Status</Link></div>
+        <Link className="button small ghost" to="/feedback">Feedback</Link><Link className="button small ghost" to="/status">Status</Link></div>
 
       {handOver && (
         <div className="note handover">
@@ -74,6 +74,7 @@ export default function AccountsPage() {
           <label>Role<select value={form.role} disabled={!form.project} onChange={e => set('role', e.target.value)}>
             <option value="member">Member (reads and writes)</option><option value="viewer">Viewer (reads only)</option><option value="owner">Owner</option></select></label>
         </div>
+        <label className="inline check"><input type="checkbox" checked={form.demo} onChange={e => set('demo', e.target.checked)} /> Give them a demo project to look around in (a filled-in example entry with HPLC and UV-vis data)</label>
         <label className="inline check"><input type="checkbox" checked={form.is_staff} onChange={e => set('is_staff', e.target.checked)} /> Lab administrator (makes accounts, sees Status)</label>
         {error && <p className="error small">{error}</p>}
         <div><button className="primary" disabled={busy || !form.username.trim()}>{busy ? 'Making…' : 'Make the account'}</button>

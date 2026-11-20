@@ -22,7 +22,7 @@ export default function StatusPage() {
   const backupOk = s.backups && (s.backups.age_days ?? 99) <= 1
   return (
     <div className="page">
-      <div className="page-head"><h1>Status</h1><Link className="button small" to="/accounts">Accounts</Link><a className="button small ghost" href="/admin/">Admin site</a></div>
+      <div className="page-head"><h1>Status</h1><Link className="button small" to="/accounts">Accounts</Link><Link className="button small" to="/feedback">Feedback</Link><a className="button small ghost" href="/admin/">Admin site</a></div>
       <div className="grid">
         <div className={`card stat ${freePct < 10 ? 'bad' : ''}`}><div className="muted small">Disk free</div><div className="big-num">{formatSize(s.disk.free)}</div>
           <div className="muted small">{freePct.toFixed(0)} % of {formatSize(s.disk.total)} · files {formatSize(s.disk.media)} ({s.storage})</div></div>

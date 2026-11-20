@@ -87,7 +87,7 @@ export function NewEntryButton({ project, onError }: { project: Project; onError
   }
   return (
     <span className="new-entry">
-      <button className="primary" disabled={busy} onClick={() => create()} title="A new page dated today with the usual sections; give it a title there">＋ New entry for today</button>
+      <button className="primary" data-shortcut="new-entry" disabled={busy} onClick={() => create()} title="A new page dated today with the usual sections; give it a title there (key: n)">＋ New entry for today</button>
       {templates.length > 0 && (
         <select className="from-template" value="" disabled={busy} onChange={e => e.target.value && create(Number(e.target.value))} title="Start from a template">
           <option value="">from a template…</option>

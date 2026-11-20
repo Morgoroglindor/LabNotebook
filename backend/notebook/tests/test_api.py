@@ -586,3 +586,38 @@ def test_administrators_make_accounts_and_reset_passwords(project, ana, bruno):
     assert {'ana', 'bruno', 'carla'} <= set(names)
     from notebook.models import AuditEvent
     assert {'account created', 'password changed', 'password reset', 'account deactivated'} <= set(AuditEvent.objects.values_list('action', flat=True))
+
+
+def test_feedback_reaches_the_administrators(ana, bruno):
+    ana.is_staff = True
+    ana.save()
+    b = client_for(bruno)
+    assert b.post('/api/feedback/', {'text': ' '}, format='json').status_code == 400
+    f = b.post('/api/feedback/', {'text': 'The label is cut off on my phone', 'page': '/s/1/label', 'screen': '375×812'}, format='json').data
+    assert f['page'] == '/s/1/label' and f['user']['username'] == 'bruno'
+    a = client_for(ana)
+    assert a.get('/api/notifications/').data['items'][0]['kind'] == 'feedback'
+    assert [x['text'] for x in a.get('/api/feedback/').data] == ['The label is cut off on my phone']
+    assert b.post(f'/api/feedback/{f["id"]}/done/', {}, format='json').status_code == 403
+    done = a.post(f'/api/feedback/{f["id"]}/done/', {'note': 'Fixed in the next version'}, format='json').data
+    assert done['done_at'] and done['note'] == 'Fixed in the next version'
+    assert b.get('/api/notifications/').data['items'][0]['kind'] == 'feedback-done'
+
+
+def test_demo_project_has_a_filled_entry_and_readable_data(ana):
+    r = client_for(ana).post('/api/demo/', {}, format='json')
+    assert r.status_code == 201 and r.data['code'] == 'DEMO'
+    p = Project.objects.get(code='DEMO')
+    exps = list(p.experiments.order_by('number'))
+    assert [e.status for e in exps] == ['done', 'draft'] and exps[1].repeat_of_id == exps[0].id
+    assert exps[0].drawing['atoms'] and exps[0].conditions['solvent'] == 'MeOH'
+    ds = {d.original_name: d for d in Dataset.objects.filter(sample__project=p)}
+    hplc = ds['DEMO-001-1_hplc.txt']
+    uv = ds['DEMO-001-1_uv_MeCN.csv']
+    assert hplc.status == 'parsed' and hplc.technique == 'lc', hplc.error
+    assert uv.status == 'parsed', uv.error
+    c = client_for(ana)
+    chrom = c.get(f'/api/datasets/{hplc.id}/lc/chromatogram/?nm=254').data
+    main = max(chrom['peaks'], key=lambda q: q['area'])
+    assert abs(main['rt'] - 9.6) < 0.05 and main['purity'] > 990
+    assert client_for(ana).post('/api/demo/', {}, format='json').data['code'] == 'DEMO2'

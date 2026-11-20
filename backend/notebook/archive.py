@@ -67,6 +67,9 @@ def _html(n, files):
         if path and str(a.get('contentType', '')).startswith('image/'):
             return f'<figure><img src="{html.escape(path)}" alt=""><figcaption>{html.escape(a.get("name", ""))}</figcaption></figure>'
         return f'<p class="file">[file: <a href="{html.escape(path or "")}">{html.escape(a.get("name", ""))}</a>]</p>'
+    if t == 'timer':
+        from .textutil import timer_line
+        return f'<p class="file">⏱ {html.escape(timer_line(a)[1:-1])}</p>'
     if t == 'datasetEmbed':
         path = files.get(('dataset', a.get('id')))
         return f'<p class="file">[data: <a href="{html.escape(path or "")}">{html.escape(a.get("name", ""))}</a>]</p>'
@@ -115,7 +118,7 @@ def build(exp, scheme_png=None):
     page = f"""<!doctype html><html><head><meta charset="utf-8"><title>{html.escape(exp.code)} {html.escape(exp.title)}</title>
 <style>body{{font-family:Segoe UI,Calibri,sans-serif;max-width:820px;margin:2rem auto;line-height:1.5;color:#1e2226}}
 img{{max-width:100%}} table{{border-collapse:collapse}} td,th{{border:1px solid #ccc;padding:.2rem .5rem}}
-.meta{{color:#666}} .date{{color:#1f6f78;font-weight:600}} .sig{{margin-top:2rem;border-top:2px solid #ddd;padding-top:.6rem}}</style></head><body>
+.meta{{color:#666}} .date{{color:#3a3f47;font-weight:600}} .sig{{margin-top:2rem;border-top:2px solid #ddd;padding-top:.6rem}}</style></head><body>
 <p class="meta">{html.escape(exp.project.code)} · {html.escape(exp.project.name)} · {html.escape(exp.code)} · version {exp.version}</p>
 <p class="date">{html.escape(record['started'][:10])}</p><h1>{html.escape(exp.title)}</h1>
 <p class="meta">by {html.escape(record['author'] or '')}</p>

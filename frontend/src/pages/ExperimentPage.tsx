@@ -19,8 +19,16 @@ import type { Grid } from '../stoich'
 // number, the author, the sections, and the signature lines at the foot. The side panel holds the outline (headings,
 // dates, files), the signatures, the files of the entry, and the last changes (the full history opens from there).
 
-type SaveState = 'saved' | 'unsaved' | 'saving' | 'error' | 'conflict'
+type SaveState = 'saved' | 'unsaved' | 'saving' | 'error' | 'conflict' | 'offline'
 const AUTOSAVE_MS = 3000
+
+// Unsaved changes are also kept in this browser until the server has them, so a phone losing its Wi-Fi (or a closed
+// tab) loses nothing: they are sent when the connection is back, or offered again when the entry is opened.
+interface Draft { base: number; changes: Partial<Experiment>; at: number }
+const draftKey = (id: string | undefined) => `nb-draft-${id}`
+const readDraft = (id: string | undefined): Draft | null => { try { return JSON.parse(localStorage.getItem(draftKey(id)) || 'null') } catch { return null } }
+const keepDraft = (id: string | undefined, d: Draft) => { try { localStorage.setItem(draftKey(id), JSON.stringify(d)) } catch { /* full: the server copy still saves */ } }
+const dropDraft = (id: string | undefined) => localStorage.removeItem(draftKey(id))
 
 function embeddedIds(doc: any, type: string) {
   const ids = new Set<number>()
@@ -51,6 +59,9 @@ export default function ExperimentPage() {
   const baseVersion = useRef(0)
   const timer = useRef<number | undefined>(undefined)
   const [editorKey, setEditorKey] = useState(0)          // remounts the editors after a reload from the server
+  const projectRef = useRef<number | null>(null)
+  const [oldDraft, setOldDraft] = useState<(Draft & { now: number }) | null>(null)
+  const [restored, setRestored] = useState(false)
 
   const loadSide = useCallback(() => {
     api.get<Dataset[]>(`datasets/?experiment=${id}`).then(setDatasets)
@@ -60,10 +71,22 @@ export default function ExperimentPage() {
 
   const load = useCallback(async () => {
     const e = await api.get<Experiment>(`experiments/${id}/`)
-    setExp(e); setBody(e.body)
+    const draft = readDraft(id)
+    projectRef.current = e.project
     baseVersion.current = e.version
     pending.current = {}
     setSave('saved')
+    setOldDraft(null)
+    if (draft && Object.keys(draft.changes).length && draft.base === e.version) {       // changes never sent: send them now
+      setExp({ ...e, ...draft.changes }); setBody((draft.changes.body as any) ?? e.body)
+      pending.current = draft.changes
+      setSave('unsaved'); setRestored(true)
+      timer.current = window.setTimeout(() => flushRef.current?.(), 500)
+    } else {
+      setExp(e); setBody(e.body)
+      if (draft && Object.keys(draft.changes).length) setOldDraft({ ...draft, now: e.version })   // someone saved meanwhile: ask
+      else dropDraft(id)
+    }
     setEditorKey(k => k + 1)
     setProject(await api.get<Project>(`projects/${e.project}/`))
     loadSide()
@@ -80,24 +103,42 @@ export default function ExperimentPage() {
       const e = await api.patch<Experiment>(`experiments/${id}/`, { ...changes, base_version: baseVersion.current })
       baseVersion.current = e.version
       setExp(prev => prev && { ...prev, version: e.version, updated_at: e.updated_at, attachments: e.attachments })
-      setSave(Object.keys(pending.current).length ? 'unsaved' : 'saved')
+      if (Object.keys(pending.current).length) { setSave('unsaved'); keepDraft(id, { base: e.version, changes: pending.current, at: Date.now() }) }
+      else { setSave('saved'); dropDraft(id) }
       api.get<AuditEvent[]>(`experiments/${id}/history/`).then(h => setRecent(h.slice(0, 6)))
     } catch (err) {
       pending.current = { ...changes, ...pending.current }
       if (err instanceof ApiError && err.status === 409) setSave('conflict')
+      else if (!(err instanceof ApiError)) setSave('offline')               // no connection: kept here, sent when it is back
       else { setSave('error'); setSaveError((err as Error).message) }
     }
   }, [id])
 
+  const flushRef = useRef<() => Promise<void>>(undefined)
+  flushRef.current = flush
+  useEffect(() => {                                     // the connection is back: send what was kept
+    const online = () => { if (Object.keys(pending.current).length) flush() }
+    addEventListener('online', online)
+    const retry = setInterval(() => { if (navigator.onLine && Object.keys(pending.current).length && !timer.current) flush() }, 20000)
+    return () => { removeEventListener('online', online); clearInterval(retry) }
+  }, [flush])
+
   const change = useCallback((fields: Partial<Experiment>) => {
     pending.current = { ...pending.current, ...fields }
+    keepDraft(id, { base: baseVersion.current, changes: pending.current, at: Date.now() })
     setSave('unsaved')
     clearTimeout(timer.current)
     timer.current = window.setTimeout(flush, AUTOSAVE_MS)
-  }, [flush])
+  }, [flush, id])
 
   useEffect(() => {                                     // save before leaving; Ctrl+S saves now
-    const key = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); flush() } }
+    const key = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); flush() }
+      else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {          // save and go back to the project
+        e.preventDefault()
+        flush().then(() => { if (!Object.keys(pending.current).length && projectRef.current) navigate(`/p/${projectRef.current}`) })
+      }
+    }
     const leave = (e: BeforeUnloadEvent) => { if (Object.keys(pending.current).length) { flush(); e.preventDefault() } }
     window.addEventListener('keydown', key)
     window.addEventListener('beforeunload', leave)
@@ -159,6 +200,19 @@ export default function ExperimentPage() {
                 <option value="draft">Draft</option><option value="ongoing">Ongoing</option><option value="done">Done</option>
               </select>
               <SaveBadge state={save} version={exp.version} error={saveError} onRetry={flush} onReload={() => load()} locked={exp.locked} />
+              {restored && <div className="continue-day small">Changes kept on this device (not yet saved when the connection or the page was lost) were restored and are being saved.
+                <button className="link small" onClick={() => setRestored(false)}>OK</button></div>}
+              {oldDraft && (
+                <div className="continue-day small bad-banner">
+                  <span>This device has changes from {new Date(oldDraft.at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} that
+                    were never saved, made on version {oldDraft.base}; the entry is now at version {oldDraft.now} (someone saved since).</span>
+                  <span>
+                    <button className="small" onClick={() => { const d = oldDraft; setOldDraft(null); setExp(prev => prev && { ...prev, ...d.changes }); pending.current = d.changes; setSave('unsaved'); setEditorKey(k => k + 1); flush() }}
+                      title="Your kept changes replace what is in the fields they touch (the newer version stays in the history)">Use mine</button>{' '}
+                    <button className="small ghost" onClick={() => { dropDraft(id); setOldDraft(null) }}>Discard mine</button>
+                  </span>
+                </div>
+              )}
             </div>
             <div className="sheet-day" title={`Started ${started.toLocaleString()} — the day of an entry never changes`}>
               {longDay(started)}
@@ -284,7 +338,7 @@ export default function ExperimentPage() {
               <ul className="outline">
                 {outline.map((o, i) => (
                   <li key={i} className={`o-${o.kind} lvl-${o.level}`} onClick={() => goTo(o)} title="Go there">
-                    {o.kind === 'date' ? '📅 ' : o.kind === 'file' ? '📎 ' : o.kind === 'data' ? '📈 ' : ''}{o.text}
+                    {o.kind === 'date' ? '📅 ' : o.kind === 'file' ? '📎 ' : o.kind === 'data' ? '📈 ' : o.kind === 'timer' ? '⏱ ' : ''}{o.text}
                   </li>
                 ))}
               </ul>
@@ -332,6 +386,8 @@ function SaveBadge({ state, version, error, onRetry, onReload, locked }: { state
     <span className="badge bad">Someone else saved meanwhile. <button className="link" onClick={onReload}>Load their version</button> (your last edits are lost)</span>
   )
   if (state === 'error') return <span className="badge bad" title={error}>Not saved. <button className="link" onClick={onRetry}>Retry</button></span>
+  if (state === 'offline') return <span className="badge unsaved" title="No connection: your changes are kept in this browser and sent when the connection is back">
+    Offline · kept on this device <button className="link" onClick={onRetry}>Retry</button></span>
   const text = { saved: `Saved · v${version}`, unsaved: 'Unsaved changes', saving: 'Saving…' }[state]
   return <span className={`badge ${state}`}>{text}</span>
 }

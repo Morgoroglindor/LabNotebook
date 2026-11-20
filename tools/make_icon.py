@@ -1,7 +1,7 @@
 """
 make_icon.py - draws the lab notebook's icon, in the family of LC viewer (white peaks on wine), Xpectra (a spectrum on
 near-black) and Kekulex (a molecule on navy): a notebook page with its spiral binding and ruled lines, an Erlenmeyer
-flask on it, and an amber bookmark, on the notebook's teal.
+flask on it, and an orange bookmark, on the notebook's graphite.
 
     python tools/make_icon.py        (needs Pillow; LC viewer's .venv has it)
 
@@ -16,10 +16,10 @@ from PIL import Image, ImageDraw
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(HERE, 'frontend', 'public')
 N = 1024
-TEAL_TOP, TEAL_BOTTOM = (43, 154, 160), (18, 88, 97)        # the notebook's accent, #1F6F78 in the middle
-INK = (18, 88, 97)
-RULE = (190, 226, 228)
-AMBER = (242, 169, 59)
+BG_TOP, BG_BOTTOM = (76, 82, 92), (40, 44, 50)            # the notebook's graphite, #3A3F47 in the middle
+INK = (34, 38, 43)                                          # #22262B
+RULE = (217, 220, 225)                                      # #D9DCE1
+AMBER = (240, 106, 42)                                      # the orange of the bookmark and the liquid, #F06A2A
 WHITE = (255, 255, 255)
 
 PAGE = (360, 175, 800, 855)                                 # the notebook page
@@ -51,14 +51,14 @@ def svg():
     pts = lambda p: ' '.join(f'{x:.0f},{y:.0f}' for x, y in p)
     o = flask_outline()
     body = [
-        f'<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{hexc(TEAL_TOP)}"/>'
-        f'<stop offset="1" stop-color="{hexc(TEAL_BOTTOM)}"/></linearGradient></defs>',
+        f'<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{hexc(BG_TOP)}"/>'
+        f'<stop offset="1" stop-color="{hexc(BG_BOTTOM)}"/></linearGradient></defs>',
         '<rect width="1024" height="1024" rx="230" fill="url(#bg)"/>',
         f'<rect x="{PAGE[0]}" y="{PAGE[1]}" width="{PAGE[2] - PAGE[0]}" height="{PAGE[3] - PAGE[1]}" rx="48" fill="#fff"/>',
         f'<polygon points="{pts(RIBBON)}" fill="{hexc(AMBER)}"/>',
     ]
     for y in RINGS:
-        body.append(f'<circle cx="{PAGE[0] + 40}" cy="{y}" r="15" fill="{hexc(TEAL_BOTTOM)}"/>')
+        body.append(f'<circle cx="{PAGE[0] + 40}" cy="{y}" r="15" fill="{hexc(BG_BOTTOM)}"/>')
         body.append(f'<line x1="{PAGE[0] - 70}" y1="{y}" x2="{PAGE[0] + 40}" y2="{y}" stroke="#fff" stroke-width="34" stroke-linecap="round"/>')
     for x0, y, x1 in LINES:
         body.append(f'<line x1="{x0}" y1="{y}" x2="{x1}" y2="{y}" stroke="{hexc(RULE)}" stroke-width="26" stroke-linecap="round"/>')
@@ -76,7 +76,7 @@ def png(size):
     gd = ImageDraw.Draw(grad)
     for y in range(S):
         t = y / S
-        gd.line((0, y, S, y), fill=tuple(int(TEAL_TOP[i] + (TEAL_BOTTOM[i] - TEAL_TOP[i]) * t) for i in range(3)))
+        gd.line((0, y, S, y), fill=tuple(int(BG_TOP[i] + (BG_BOTTOM[i] - BG_TOP[i]) * t) for i in range(3)))
     mask = Image.new('L', (S, S), 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, S - 1, S - 1), radius=230 * k, fill=255)
     im.paste(grad, (0, 0), mask)
@@ -85,7 +85,7 @@ def png(size):
     d.polygon(sc(RIBBON), fill=AMBER)
     for y in RINGS:
         cx = (PAGE[0] + 40) * k
-        d.ellipse((cx - 15 * k, y * k - 15 * k, cx + 15 * k, y * k + 15 * k), fill=TEAL_BOTTOM)
+        d.ellipse((cx - 15 * k, y * k - 15 * k, cx + 15 * k, y * k + 15 * k), fill=BG_BOTTOM)
         d.line(((PAGE[0] - 70) * k, y * k, cx, y * k), fill=WHITE, width=int(34 * k))
         for x in ((PAGE[0] - 70) * k, cx):
             d.ellipse((x - 17 * k, y * k - 17 * k, x + 17 * k, y * k + 17 * k), fill=WHITE)
@@ -109,7 +109,7 @@ def main():
         png(size).save(os.path.join(OUT, name))
     png(256).save(os.path.join(OUT, 'favicon.ico'), sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (256, 256)])
     manifest = dict(name='Lab notebook', short_name='Notebook', description="The group's chemistry lab notebook",
-                    start_url='/', display='standalone', background_color='#F2F3F5', theme_color='#1F6F78',
+                    start_url='/', display='standalone', background_color='#F2F3F5', theme_color='#3A3F47',
                     icons=[dict(src='/icon-192.png', sizes='192x192', type='image/png'),
                            dict(src='/icon-512.png', sizes='512x512', type='image/png'),
                            dict(src='/icon.svg', sizes='any', type='image/svg+xml')])

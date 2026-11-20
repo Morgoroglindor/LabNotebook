@@ -1,7 +1,7 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from . import views, views_accounts, views_lab, views_more
+from . import views, views_accounts, views_extra, views_lab, views_more
 
 router = DefaultRouter()
 router.register('projects', views.ProjectViewSet, basename='project')
@@ -15,6 +15,7 @@ router.register('keys', views_lab.KeyViewSet, basename='key')
 router.register('compounds', views_lab.CompoundViewSet, basename='compound')
 router.register('calibrations', views_lab.CalibrationViewSet, basename='calibration')
 router.register('accounts', views_accounts.AccountViewSet, basename='account')
+router.register('feedback', views_extra.FeedbackViewSet, basename='feedback')
 
 urlpatterns = [
     path('auth/me/', views.me),
@@ -26,6 +27,7 @@ urlpatterns = [
     path('search/', views_more.search),
     path('upload/', views_lab.upload),
     path('week/', views_lab.week),
+    path('demo/', views_extra.demo_project),
     path('status/', views_lab.status_view),
     path('datasets/<int:pk>/fit/', views_lab.fit_kinetics),
     path('', include(router.urls)),

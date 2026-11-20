@@ -2,6 +2,7 @@
 //   fileEmbed     a file placed in the text: an image shows in the page, any other file is a card to open / download
 //   datasetEmbed  an uploaded instrument file with its plot and key result, opening in LC viewer / Xpectra
 //   dateStamp     "Thursday, 20 November 2026 · Ana": where the work of a new day starts (a date insert)
+//   timer         ⏱ "Reflux · 3 h": started from the entry, counts down (also in the top bar), records start and end
 // The nodes only hold ids; the files themselves are kept by the server and never change.
 import { mergeAttributes, Node, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tiptap/react'
 import { useEffect, useState } from 'react'
@@ -10,6 +11,7 @@ import { api, formatSize, type Dataset } from '../api'
 import Chart from '../components/Chart'
 import { programOf } from '../components/DatasetView'
 import { figColors, useDark } from '../theme'
+import { addTimer, duration, left, removeTimer, useNow } from '../timers'
 
 const fileIcon = (name: string, type: string) => {
   const ext = name.split('.').pop()?.toLowerCase() || ''
@@ -87,6 +89,44 @@ function DateStampView({ node }: NodeViewProps) {
   )
 }
 
+function TimerView({ node, getPos, editor }: NodeViewProps) {
+  const { id, label, minutes, startedAt, stoppedAt, by } = node.attrs as { id: string; label: string; minutes: number; startedAt: string | null; stoppedAt: string | null; by: string }
+  const now = useNow()
+  const start = startedAt ? new Date(startedAt).getTime() : null
+  const end = start !== null ? start + minutes * 60000 : null
+  const stopped = stoppedAt ? new Date(stoppedAt).getTime() : null
+  const running = end !== null && !stopped && now < end
+  const time = (t: number) => new Date(t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+  const day = (t: number) => (new Date(t).toDateString() === new Date().toDateString() ? '' : `${new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} `)
+  const set = (attrs: Record<string, unknown>) => {                   // a change of the user's own: it is saved
+    const pos = getPos()
+    if (typeof pos !== 'number') return
+    editor.chain().command(({ tr }) => { tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...attrs }); tr.setMeta('userEdit', true); return true }).run()
+  }
+  const who = (editor.storage as any)?.timerAuthor?.name || ''
+  function startNow() {
+    const tid = id || Math.random().toString(36).slice(2, 10)
+    const at = new Date()
+    set({ id: tid, startedAt: at.toISOString(), stoppedAt: null, by: who })
+    addTimer({ id: tid, label, ends: at.getTime() + minutes * 60000, path: location.pathname, entry: document.title.split(' · ')[0] })
+  }
+  function stop() { set({ stoppedAt: new Date().toISOString() }); removeTimer(id) }
+  const editable = editor.isEditable
+  return (
+    <NodeViewWrapper className={`timer-block ${running ? 'running' : start ? 'done' : ''}`} contentEditable={false} data-drag-handle>
+      <span className="timer-icon">⏱</span>
+      <span className="timer-label"><b>{label}</b> · {duration(minutes)}</span>
+      {start === null ? (editable ? <button className="small" onClick={startNow}>Start</button> : <span className="muted small">not started</span>)
+        : running ? <>
+            <span className="timer-left">{left(end! - now)}</span>
+            <span className="muted small">started {time(start)}{by && ` by ${by}`}, ends {time(end!)}</span>
+            {editable && <button className="small ghost" onClick={stop}>Stop</button>}
+          </>
+        : <span className="small">{day(start)}{time(start)} → {stopped ? `${time(stopped)} (stopped after ${duration((stopped - start) / 60000)})` : time(end!)}{by && ` · ${by}`}</span>}
+    </NodeViewWrapper>
+  )
+}
+
 const block = (name: string, attrs: Record<string, unknown>, view: any) => Node.create({
   name, group: 'block', atom: true, draggable: true, selectable: true,
   addAttributes() {
@@ -100,6 +140,7 @@ const block = (name: string, attrs: Record<string, unknown>, view: any) => Node.
 export const FileEmbed = block('fileEmbed', { id: null, name: '', contentType: '', size: 0 }, FileView)
 export const DatasetEmbed = block('datasetEmbed', { id: null, name: '' }, DatasetCard)
 export const DateStamp = block('dateStamp', { date: null, author: '' }, DateStampView)
+export const Timer = block('timer', { id: '', label: 'Timer', minutes: 10, startedAt: null, stoppedAt: null, by: '' }, TimerView)
 
 /** Whether the text already has a date stamp for today (local date). */
 export function hasStampFor(doc: any, day = new Date()) {
@@ -115,7 +156,7 @@ export function hasStampFor(doc: any, day = new Date()) {
 }
 
 /** The outline of an entry, as Benchling builds its table of contents: headings, date stamps, files and data. */
-export interface OutlineItem { pos: number; kind: 'heading' | 'date' | 'file' | 'data'; level: number; text: string }
+export interface OutlineItem { pos: number; kind: 'heading' | 'date' | 'file' | 'data' | 'timer'; level: number; text: string }
 export function outlineOf(editor: any): OutlineItem[] {
   const out: OutlineItem[] = []
   editor?.state.doc.descendants((node: any, pos: number) => {
@@ -124,6 +165,7 @@ export function outlineOf(editor: any): OutlineItem[] {
     else if (t === 'dateStamp') out.push({ pos, kind: 'date', level: 1, text: new Date(node.attrs.date).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) })
     else if (t === 'fileEmbed') out.push({ pos, kind: 'file', level: 3, text: node.attrs.name })
     else if (t === 'datasetEmbed') out.push({ pos, kind: 'data', level: 3, text: node.attrs.name })
+    else if (t === 'timer') out.push({ pos, kind: 'timer', level: 3, text: `${node.attrs.label} · ${duration(node.attrs.minutes)}` })
     return t !== 'table'
   })
   return out

@@ -21,8 +21,9 @@ export default function Bell() {
     if (!n.read) await api.post('notifications/read/', { ids: [n.id] })
     load()
     if (n.experiment) navigate(`/e/${n.experiment}`)
+    else if (n.kind === 'feedback') navigate('/feedback')
   }
-  const icon: Record<string, string> = { comment: '💬', mention: '@', witness: '👁', witnessed: '✍' }
+  const icon: Record<string, string> = { comment: '💬', mention: '@', witness: '👁', witnessed: '✍', feedback: '💬', 'feedback-done': '✓' }
   return (
     <div className="bell" ref={box}>
       <button className="icon" title="Notifications" onClick={() => { setOpen(o => !o); load() }}>🔔{data.unread > 0 && <span className="bell-count">{data.unread}</span>}</button>

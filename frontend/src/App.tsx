@@ -2,6 +2,10 @@ import { useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from './auth'
 import Bell from './components/Bell'
+import FeedbackButton from './components/FeedbackButton'
+import TimerTray from './components/TimerTray'
+import Shortcuts from './components/Shortcuts'
+import FeedbackPage from './pages/FeedbackPage'
 import ComparePage from './pages/ComparePage'
 import SearchPage from './pages/SearchPage'
 import CalibrationPage from './pages/CalibrationPage'
@@ -38,6 +42,8 @@ export default function App() {
           <Link to="/" className="brand"><img src="/icon.svg" alt="" className="logo-img" /><span className="brand-name">Lab notebook</span></Link>
           <SearchBox />
           <span className="spacer" />
+          <TimerTray />
+          <FeedbackButton />
           <Bell />
           {user.is_staff && <Link to="/accounts" className="button ghost small" title="Make accounts, reset passwords">Accounts</Link>}
           {user.is_staff && <Link to="/status" className="button ghost small status-link" title="Disk, database, backups">Status</Link>}
@@ -46,6 +52,7 @@ export default function App() {
           <button className="small ghost" onClick={logout} title="Log out"><span className="logout-text">Log out</span><span className="logout-icon" aria-hidden>⏻</span></button>
         </header>
       )}
+      {user && <Shortcuts />}
       <main>
         <Routes>
           <Route path="/login" element={user ? <Navigate to="/" replace /> : <LoginPage />} />
@@ -62,6 +69,7 @@ export default function App() {
           <Route path="/status" element={<StatusPage />} />
           <Route path="/keys" element={<KeysPage />} />
           <Route path="/accounts" element={<AccountsPage />} />
+          <Route path="/feedback" element={<FeedbackPage />} />
           <Route path="*" element={<div className="center">Page not found. <Link to="/">Projects</Link></div>} />
         </Routes>
       </main>
@@ -75,7 +83,7 @@ function SearchBox() {
   const [q, setQ] = useState(location.pathname === '/search' ? new URLSearchParams(location.search).get('q') || '' : '')
   return (
     <form className="topsearch" onSubmit={e => { e.preventDefault(); if (q.trim()) navigate(`/search?q=${encodeURIComponent(q.trim())}`) }}>
-      <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search entries, samples, data…  (purity>95, lmax:480)" aria-label="Search" />
+      <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search entries, samples, data…  (/ to search, Ctrl+K to jump)" aria-label="Search" />
     </form>
   )
 }

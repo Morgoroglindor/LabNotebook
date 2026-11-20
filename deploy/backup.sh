@@ -8,7 +8,8 @@ day=$(date +%Y-%m-%d)
 out="backups/$day"
 mkdir -p "$out"
 docker compose exec -T db pg_dump -U labnotebook -Fc labnotebook > "$out/labnotebook.dump"
-docker compose run --rm -T --no-deps -v "$(pwd)/$out:/out" --entrypoint tar backend -czf /out/media.tar.gz -C /data media
+# (as root: the backup folder belongs to root, the container's own user could not write there)
+docker compose run --rm -T --no-deps --user root -v "$(pwd)/$out:/out" --entrypoint tar backend -czf /out/media.tar.gz -C /data media
 find backups -mindepth 1 -maxdepth 1 -type d -mtime +14 -exec rm -rf {} +
 echo "backup written to $out"
 # Restore: docker compose exec -T db pg_restore -U labnotebook -d labnotebook --clean < backups/<day>/labnotebook.dump

@@ -7,7 +7,8 @@ import { useEffect, useRef, useState } from 'react'
 import { api, type Dataset } from '../api'
 import { useNavigate } from 'react-router-dom'
 import { CodeLinks } from '../editor/codeLinks'
-import { DatasetEmbed, DateStamp, FileEmbed } from '../editor/nodes'
+import { DatasetEmbed, DateStamp, FileEmbed, Timer } from '../editor/nodes'
+import { parseTimer } from '../timers'
 
 interface Props {
   value: JSONContent | Record<string, unknown>
@@ -63,13 +64,14 @@ export default function RichText({ value, onChange, editable = true, experimentI
   }
 
   const editor = useEditor({
-    extensions: [StarterKit, Subscript, Superscript, TableKit.configure({ table: { resizable: true } }), FileEmbed, DatasetEmbed, DateStamp,
+    extensions: [StarterKit, Subscript, Superscript, TableKit.configure({ table: { resizable: true } }), FileEmbed, DatasetEmbed, DateStamp, Timer,
       CodeLinks.configure({ navigate })],
     content: isEmptyDoc(value) ? '' : (value as JSONContent),
     editable,
     // Only changes made by someone working in the editor count: the editor tidying a document it just opened
-    // (tables, empty paragraphs) must not save a new version of an entry nobody touched.
-    onUpdate: ({ editor }) => { if (editor.isFocused) onChange?.(editor.getJSON()) },
+    // (tables, empty paragraphs) must not save a new version of an entry nobody touched. Buttons inside the text
+    // (a timer's Start) mark their change as the user's own ('userEdit').
+    onUpdate: ({ editor, transaction }) => { if (editor.isFocused || transaction.getMeta('userEdit')) onChange?.(editor.getJSON()) },
     editorProps: {
       handlePaste: (view, event) => {
         const files = [...(event.clipboardData?.files || [])]
@@ -89,6 +91,7 @@ export default function RichText({ value, onChange, editable = true, experimentI
   const editorRef = useRef<Editor | null>(null)
   editorRef.current = editor
   useEffect(() => { editor?.setEditable(editable) }, [editor, editable])
+  useEffect(() => { if (editor) (editor.storage as any).timerAuthor = { name: author } }, [editor, author])
   useEffect(() => { onEditor?.(editor); return () => onEditor?.(null) }, [editor])   // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!editor) return null
@@ -124,6 +127,11 @@ export default function RichText({ value, onChange, editable = true, experimentI
             {b('−col', 'Delete this column', false, () => c().deleteColumn().run())}
           </>}
           {b('📅 Date', "Insert today's date: where the work of a new day starts", false, stamp)}
+          {b('⏱ Timer', 'A timer in the text (reflux, stirring, drying): it counts down, rings, and records when it ran', false, () => {
+            const t = parseTimer(prompt('What is timed, and for how long? e.g. "Reflux 3 h", "Stir 45 min"') || '')
+            if (t) c().insertContent([{ type: 'timer', attrs: { label: t.label, minutes: t.minutes } }, { type: 'paragraph' }]).setMeta('userEdit', true).run()
+            else alert('Write a duration too, e.g. "Reflux 3 h" or "Stir 45 min".')
+          })}
           {experimentId && b('📎 File', 'Place a file in the text (images show in the page). You can also paste or drop files.', false, () => fileInput.current?.click())}
           {experimentId && b('📷 Photo', 'Take a photo (on a phone or tablet the camera opens) and place it in the text', false, () => photoInput.current?.click())}
           {b('📈 Data', 'Place an instrument file of this entry\'s samples in the text', pickData, () => setPickData(v => !v), !datasets.length)}

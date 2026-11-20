@@ -28,6 +28,8 @@ def plain_text(doc):
             lines.append(f"[file: {(n.get('attrs') or {}).get('name', '')}]")
         elif t == 'datasetEmbed':
             lines.append(f"[data: {(n.get('attrs') or {}).get('name', '')}]")
+        elif t == 'timer':
+            lines.append(timer_line(n.get('attrs') or {}))
         else:
             for c in n.get('content') or []:
                 walk(c)
@@ -80,11 +82,28 @@ def update_links(exp):
             sample=target if isinstance(target, Sample) else None))
 
 
+def timer_line(a):
+    """'[timer: Reflux, 180 min, 2026-11-20 10:02 → 13:02]' for search and archives."""
+    import datetime
+    out = f"[timer: {a.get('label', '')}, {float(a.get('minutes') or 0):g} min"
+    try:
+        start = datetime.datetime.fromisoformat(str(a['startedAt']).replace('Z', '+00:00'))
+        stop = a.get('stoppedAt')
+        end = (datetime.datetime.fromisoformat(str(stop).replace('Z', '+00:00')) if stop
+               else start + datetime.timedelta(minutes=float(a.get('minutes') or 0)))
+        out += f", {start:%Y-%m-%d %H:%M} → {end:%H:%M} UTC" + (' (stopped early)' if stop else '')
+    except (KeyError, TypeError, ValueError):
+        out += ', not started'
+    return out + (f", {a['by']}" if a.get('by') else '') + ']'
+
+
 def strip_for_repeat(doc):
     """An entry's text for a repeat: the plan without what belonged to the first run (dates, files, data, crossings-out)."""
     def clean(n):
         if n.get('type') in ('dateStamp', 'fileEmbed', 'datasetEmbed'):
             return None
+        if n.get('type') == 'timer':                                  # the plan keeps the timer, not its run
+            return {**n, 'attrs': {**(n.get('attrs') or {}), 'id': '', 'startedAt': None, 'stoppedAt': None, 'by': ''}}
         if n.get('type') == 'text':
             return None if any(m.get('type') == 'strike' for m in n.get('marks') or []) else n
         if 'content' in n:
