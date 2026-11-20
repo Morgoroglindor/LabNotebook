@@ -107,6 +107,21 @@ docker compose exec backend python manage.py createsuperuser
 
 Caddy gets the HTTPS certificate by itself. Then make accounts at `https://<domain>/admin/`.
 
+### Trying the server setup on this PC
+
+Docker Engine is installed in the Debian WSL distribution (no Docker Desktop). With a `.env` holding `DOMAIN=localhost`
+plus the two secrets:
+
+```
+wsl -d Debian -u root --cd /mnt/c/Users/alexa/Desktop/LabNotebook_project -- docker compose up -d --build
+wsl -d Debian -u root --cd /mnt/c/Users/alexa/Desktop/LabNotebook_project -- docker compose exec backend python manage.py createsuperuser
+```
+
+Then open https://localhost (Caddy makes its own test certificate there: the browser warns once). WSL stops Debian,
+and Docker with it, when no Windows program is attached to it, so keep a terminal open on it while testing
+(`wsl -d Debian`). Stop the stack with `docker compose down` (the data stays in the Docker volumes);
+`docker compose down -v` also deletes the test data.
+
 **Backups**: `deploy/backup.sh` every night from cron (database + uploaded files, 14 days kept), then copy `backups/`
 off the server. Uploaded files can instead go to S3-compatible storage (`S3_*` in `.env`).
 
