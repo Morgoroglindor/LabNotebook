@@ -4,6 +4,7 @@ import StructureSearch from '../components/StructureSearch'
 import { api, canWrite, formatDate, longDay, timeOf, type AuditEvent, type ExperimentListItem, type Member, type Project, type Role, type Sample,
   type User } from '../api'
 import { eventLine } from '../components/HistoryPanel'
+import { useTitle } from '../identity'
 
 type Tab = 'experiments' | 'samples' | 'structures' | 'history' | 'members'
 
@@ -16,9 +17,17 @@ export default function ProjectPage() {
   const [creating, setCreating] = useState(false)
 
   useEffect(() => { api.get<Project>(`projects/${id}/`).then(setProject).catch(e => setError(e.message)) }, [id])
+  useTitle(project && `${project.code} ${project.name}`)
   if (error) return <div className="page"><p className="error">{error}</p></div>
   if (!project) return <div className="page muted">Loading…</div>
   const write = canWrite(project.my_role)
+
+  async function rename(field: 'name' | 'description', value: string) {
+    value = value.trim()
+    if ((field === 'name' && !value) || value === project![field]) return
+    try { setProject(await api.patch<Project>(`projects/${project!.id}/`, { [field]: value })) }
+    catch (err) { setError((err as Error).message) }
+  }
 
   async function newEntry() {
     setCreating(true)
@@ -34,12 +43,21 @@ export default function ProjectPage() {
     <div className="page">
       <div className="crumbs"><Link to="/">Projects</Link> /</div>
       <div className="page-head">
-        <h1><span className="code" style={{ marginRight: '.5rem' }}>{project.code}</span>{project.name}</h1>
+        <h1 className="project-title"><span className="code" style={{ marginRight: '.5rem' }}>{project.code}</span>
+          {project.my_role === 'owner' ? (
+            <input className="title-input inline" defaultValue={project.name} key={project.name} aria-label="Project name"
+              title="Click to rename the project (the code stays: it is in every entry and sample code)"
+              onBlur={e => rename('name', e.target.value)} onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
+          ) : project.name}
+        </h1>
         <span className="chip">{project.my_role}</span>
         {write && <button className="primary" disabled={creating} onClick={newEntry} title="A new page dated today; give it a title there">
           ＋ New entry for today</button>}
       </div>
-      {project.description && <p className="muted" style={{ marginTop: 0 }}>{project.description}</p>}
+      {project.my_role === 'owner' ? (
+        <input className="desc-input" defaultValue={project.description} key={`d${project.description}`} placeholder="Add a description of the project…"
+          onBlur={e => rename('description', e.target.value)} onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
+      ) : project.description && <p className="muted" style={{ marginTop: 0 }}>{project.description}</p>}
       <nav className="tabs">
         {([['experiments', `Notebook (${project.experiment_count})`], ['samples', `Samples (${project.sample_count})`],
           ['structures', 'Structure search'], ['history', 'History'], ['members', 'Members']] as [Tab, string][]).map(([t, label]) => (

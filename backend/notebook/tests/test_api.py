@@ -301,3 +301,27 @@ def test_structures_for_search(project, ana):
     c.post('/api/samples/', {'project': project.id, 'name': 'std', 'smiles': 'CC(=O)O'}, format='json')
     got = {(h['kind'], h['smiles']) for h in c.get(f'/api/projects/{project.id}/structures/').data}
     assert got == {('experiment', 'CCO'), ('experiment', 'c1ccccc1'), ('sample', 'CC(=O)O')}
+
+
+def test_procedure_is_versioned_and_exports_to_word(project, ana):
+    import zipfile
+    c = client_for(ana)
+    e = c.post('/api/experiments/', {'project': project.id, 'title': 'Esterification'}, format='json').data
+    proc = {'type': 'doc', 'content': [
+        {'type': 'paragraph', 'content': [{'type': 'text', 'text': 'The acid (250 mg) in MeOH with H'},
+                                          {'type': 'text', 'text': '2', 'marks': [{'type': 'subscript'}]},
+                                          {'type': 'text', 'text': 'SO'}, {'type': 'text', 'text': '4', 'marks': [{'type': 'subscript'}]},
+                                          {'type': 'text', 'text': ' wrong amount', 'marks': [{'type': 'strike'}]},
+                                          {'type': 'text', 'text': ' was refluxed for 4 h.'}]}]}
+    r = c.patch(f'/api/experiments/{e["id"]}/', {'procedure': proc, 'base_version': 1}, format='json')
+    assert r.data['version'] == 2 and r.data['procedure'] == proc
+    assert c.get(f'/api/experiments/{e["id"]}/history/').data[0]['action'] == 'procedure edited'
+    r = c.post(f'/api/experiments/{e["id"]}/export/', {'title': 'Methyl ester', 'body': proc, 'source': 'From AB-001 v2',
+               'reagents': [{'name': 'C9H9NO4', 'mw': '195.17', 'amount': '250 mg', 'moles': '1.28 mmol', 'equiv': '1.0'}]},
+               format='json')
+    assert r.status_code == 200 and r['Content-Disposition'].endswith('.docx"')
+    xml = zipfile.ZipFile(io.BytesIO(r.content)).read('word/document.xml').decode()
+    assert 'Methyl ester' in xml and 'was refluxed for 4 h.' in xml and '1.28 mmol' in xml
+    assert 'wrong amount' not in xml                          # crossed-out text stays in the notebook only
+    assert xml.count('w:vertAlign w:val="subscript"') >= 4    # H2SO4 and C9H9NO4
+    assert c.get(f'/api/experiments/{e["id"]}/history/').data[0]['action'] == 'procedure exported'

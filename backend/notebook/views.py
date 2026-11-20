@@ -1,4 +1,5 @@
 import hashlib
+import re
 import logging
 import os
 import shutil
@@ -33,7 +34,7 @@ User = get_user_model()
 
 # The sections a new entry starts with: those of a paper notebook page.
 TEMPLATE_SECTIONS = ['Aim', 'Materials and methods', 'Procedure and observations', 'Results', 'Conclusion']
-TRACKED = ('title', 'status', 'body', 'drawing', 'stoich')        # what a version records as changed
+TRACKED = ('title', 'status', 'body', 'drawing', 'stoich', 'procedure')        # what a version records as changed
 
 
 def template_body():
@@ -245,7 +246,8 @@ class ExperimentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins
                 for f in ('title', 'status'):
                     if f in changed:
                         audit(request.user, f'{f} changed', experiment=exp, version=v, **{'from': before[f], 'to': getattr(exp, f)})
-                for f, what in (('body', 'text edited'), ('drawing', 'drawing edited'), ('stoich', 'stoichiometry edited')):
+                for f, what in (('body', 'text edited'), ('drawing', 'drawing edited'), ('stoich', 'stoichiometry edited'),
+                                ('procedure', 'procedure edited')):
                     if f in changed:
                         audit(request.user, what, experiment=exp, version=v)
                 files_after, data_after = embedded(exp.body, 'fileEmbed'), embedded(exp.body, 'datasetEmbed')
@@ -314,6 +316,31 @@ class ExperimentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins
         exp.save(update_fields=['witnessed_by', 'witnessed_at'])
         audit(request.user, 'witnessed', experiment=exp)
         return Response(ExperimentSerializer(exp, context={'request': request}).data)
+
+    @action(detail=True, methods=['post'])
+    def export(self, request, pk=None):
+        """The final procedure as a Word document (the browser sends what it shows: title, scheme picture, reagents,
+        the procedure text); recorded in the history."""
+        from django.http import HttpResponse
+        from .export_docx import procedure_docx
+        exp = self.get_object()
+        data = request.data
+        content = procedure_docx(exp, title=data.get('title') or exp.title, scheme=data.get('scheme'),
+                                 reagents=data.get('reagents') or [], body=data.get('body') or exp.procedure,
+                                 source=data.get('source') or '')
+        audit(request.user, 'procedure exported', experiment=exp, format='docx', version=exp.version)
+        name = re.sub(r'[^\w\- ]+', '', f'{exp.code} {data.get("title") or exp.title}').strip()[:80] or exp.code
+        r = HttpResponse(content, content_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+        r['Content-Disposition'] = f'attachment; filename="{name}.docx"'
+        return r
+
+    @action(detail=True, methods=['post'])
+    def note_export(self, request, pk=None):
+        """Record an export the browser made itself (PDF by printing, text copied)."""
+        exp = self.get_object()
+        fmt = str(request.data.get('format', ''))[:20]
+        audit(request.user, 'procedure exported', experiment=exp, format=fmt, version=exp.version)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=True, methods=['post'])
     def addenda(self, request, pk=None):

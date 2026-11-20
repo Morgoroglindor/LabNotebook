@@ -117,6 +117,7 @@ class ExperimentSerializer(ExperimentListSerializer):
 
     class Meta(ExperimentListSerializer.Meta):
         fields = ExperimentListSerializer.Meta.fields + ['project_code', 'body', 'drawing', 'smiles', 'inchikeys', 'stoich',
+                                                         'procedure',
                                                          'samples', 'attachments', 'addenda', 'base_version']
         read_only_fields = ['number', 'version', 'created_at', 'updated_at', 'signed_at', 'witnessed_at']
 
@@ -130,8 +131,8 @@ class ExperimentVersionSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = ExperimentVersion
-        fields = ['id', 'version', 'title', 'status', 'body', 'drawing', 'smiles', 'stoich', 'saved_by', 'saved_at',
-                  'changes']
+        fields = ['id', 'version', 'title', 'status', 'body', 'drawing', 'smiles', 'stoich', 'procedure', 'saved_by',
+                  'saved_at', 'changes']
 
 
 class DatasetListSerializer(serializers.ModelSerializer):

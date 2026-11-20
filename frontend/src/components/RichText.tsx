@@ -62,7 +62,9 @@ export default function RichText({ value, onChange, editable = true, experimentI
     extensions: [StarterKit, Subscript, Superscript, TableKit.configure({ table: { resizable: true } }), FileEmbed, DatasetEmbed, DateStamp],
     content: isEmptyDoc(value) ? '' : (value as JSONContent),
     editable,
-    onUpdate: ({ editor }) => onChange?.(editor.getJSON()),
+    // Only changes made by someone working in the editor count: the editor tidying a document it just opened
+    // (tables, empty paragraphs) must not save a new version of an entry nobody touched.
+    onUpdate: ({ editor }) => { if (editor.isFocused) onChange?.(editor.getJSON()) },
     editorProps: {
       handlePaste: (view, event) => {
         const files = [...(event.clipboardData?.files || [])]

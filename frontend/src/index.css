@@ -334,3 +334,50 @@ tr.clickable { cursor: pointer; }
 .tl-title { font-weight: 600; }
 .tl-line2 { display: flex; gap: .8rem; flex-wrap: wrap; font-size: .78rem; color: var(--muted); margin-top: .2rem; align-items: center; }
 @media (max-width: 1100px) { .entry-grid { grid-template-columns: 1fr; } .entry-side { position: static; max-height: none; } }
+
+/* -------- project title, final procedure */
+.project-title { display: flex; align-items: baseline; flex: 1; min-width: 0; }
+.title-input.inline { font-size: 1.45rem; font-weight: 600; padding: .05rem .3rem; margin-left: -.3rem; min-width: 0; flex: 1; }
+.desc-input { width: 100%; border-color: transparent; background: transparent; color: var(--muted); padding: .2rem .3rem; margin: -.2rem 0 .3rem -.3rem; }
+.desc-input:hover, .desc-input:focus { border-color: var(--border); }
+.procedure-actions { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin: .3rem 0 1rem; }
+.procedure-doc { background: #fff; color: #1a1a1a; border: 1px solid var(--border); border-radius: 8px; padding: 2.2rem 2.6rem; box-shadow: var(--shadow);
+  font-family: Calibri, "Segoe UI", sans-serif; font-size: 11pt; line-height: 1.55; color-scheme: light;
+  --card: #fff; --base: #fff; --text: #1a1a1a; --muted: #666; --border: #ccc; --rule: #e3e3e3; --header: #f5f5f5; --alt: #f7f7f7; --hover: #f0f0f0; }
+.proc-title { font-size: 1.35rem; margin: 0 0 1rem; color: #1a1a1a; }
+.proc-scheme { display: block; max-width: 100%; max-height: 260px; margin: .4rem auto 1.1rem; }
+.proc-table { border-collapse: collapse; margin: 0 auto 1rem; font-size: 10pt; }
+.proc-table th, .proc-table td { border-bottom: 1px solid #ccc; padding: .25rem .7rem; text-align: right; }
+.proc-table th { border-bottom: 1.5px solid #333; font-weight: 600; }
+.proc-table td:first-child, .proc-table th:first-child { text-align: left; }
+.procedure-doc .richtext { border: none; background: transparent; }
+.procedure-doc .richtext.readonly { border: none; }
+.procedure-doc .toolbar { border-radius: 6px; border: 1px solid #ddd; }
+.procedure-doc .prose .tiptap { padding: .4rem 0; min-height: 0; text-align: justify; }
+.proc-source { font-size: 8.5pt; color: #777; font-style: italic; margin-top: 1.4rem; border-top: 1px solid #e3e3e3; padding-top: .4rem; }
+@media print {
+  @page { margin: 2cm; }
+  body, html { background: #fff !important; }
+  .topbar, .no-print, .toolbar, .data-picker { display: none !important; }
+  .page { max-width: none; padding: 0; }
+  .procedure-doc { border: none; box-shadow: none; padding: 0; }
+}
+
+/* -------- identity: the icon, the wordmark, the family */
+.logo-img { width: 26px; height: 26px; display: block; }
+.login { display: grid; grid-template-columns: minmax(0, 420px) 360px; gap: 3rem; align-content: center; justify-content: center; min-height: 100vh;
+  padding: 1.5rem; background: radial-gradient(1200px 600px at 0% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 60%), var(--window); }
+.login-hero { align-self: center; }
+.login-icon { width: 96px; height: 96px; filter: drop-shadow(0 8px 18px rgba(18, 88, 97, .28)); }
+.wordmark { font-size: 2.3rem; font-weight: 700; letter-spacing: -.02em; margin: .8rem 0 .3rem; }
+.tagline { color: var(--muted); font-size: 1.02rem; margin: 0 0 1.2rem; max-width: 26rem; }
+.family { display: flex; gap: .9rem; flex-wrap: wrap; font-size: .85rem; align-items: center; }
+.family span, .family-foot span { display: inline-flex; align-items: center; gap: .3rem; }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 3px; }
+.dot.lc { background: #8C2155; } .dot.xp { background: linear-gradient(90deg, #6e28c8, #28b4d7, #2db946, #f5d71e, #e12323); } .dot.kx { background: #1E2A5A; }
+.login-card { align-self: center; display: flex; flex-direction: column; gap: .9rem; padding: 1.6rem; }
+.login-card button.primary { justify-content: center; padding: .5rem; }
+.family-foot { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--rule); color: var(--muted); font-size: .82rem;
+  display: flex; gap: .55rem; align-items: center; flex-wrap: wrap; }
+.family-foot img { width: 18px; height: 18px; }
+@media (max-width: 860px) { .login { grid-template-columns: 1fr; gap: 1.5rem; } }

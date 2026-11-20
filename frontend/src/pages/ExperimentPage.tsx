@@ -9,6 +9,7 @@ import KekulexFrame from '../components/KekulexFrame'
 import RichText from '../components/RichText'
 import StoichTable from '../components/StoichTable'
 import { hasStampFor, outlineOf, type OutlineItem } from '../editor/nodes'
+import { useTitle } from '../identity'
 import type { Grid } from '../stoich'
 
 // One entry, laid out as a page of a lab notebook: the day it was started (fixed; the title can change), the page
@@ -98,6 +99,7 @@ export default function ExperimentPage() {
     return () => { window.removeEventListener('keydown', key); window.removeEventListener('beforeunload', leave); flush() }
   }, [flush])
 
+  useTitle(exp && `${exp.code} ${exp.title}`)
   const outline = useMemo(() => (editor ? outlineOf(editor) : []), [editor, body])   // eslint-disable-line react-hooks/exhaustive-deps
   const inText = useMemo(() => embeddedIds(body, 'fileEmbed'), [body])
 
@@ -161,6 +163,8 @@ export default function ExperimentPage() {
               <span>by <b>{exp.created_by.name}</b>, started {timeOf(exp.created_at)}</span><span>·</span>
               <span>last change {new Date(exp.updated_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span><span>·</span>
               <button className="link" onClick={() => setShowHistory(true)}>history (v{exp.version})</button>
+              <span className="spacer" />
+              <Link className="button small" to={`/e/${exp.id}/procedure`} title="Write up the final procedure of this synthesis and export it (Word, PDF, text)">📄 Final procedure</Link>
             </div>
             {exp.locked && (
               <div className="lock-banner">✍ Signed by <b>{exp.signed_by?.name}</b> on {longDay(exp.signed_at!)} at {timeOf(exp.signed_at!)}:

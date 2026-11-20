@@ -29,7 +29,7 @@ export interface Molecule { smiles: string; inchikey: string; formula: string; e
 export interface Experiment extends ExperimentListItem {
   project_code: string; body: Record<string, unknown>; drawing: Record<string, unknown> | null
   smiles: string; inchikeys: string; stoich: Record<string, Record<string, number | boolean>>; samples: Sample[]
-  attachments: Attachment[]; addenda: Addendum[]
+  attachments: Attachment[]; addenda: Addendum[]; procedure: Record<string, any>
 }
 export interface VersionItem { version: number; title: string; saved_at: string; saved_by: User | null; changes: string[] }
 export interface Plot {

@@ -27,6 +27,12 @@ the lab's own programs:
   files attached, placed in or taken out of the text, samples, uploads, re-reads, notes, signatures, members. The
   history panel compares any version with the one before, word by word. Files are never deleted. If two people edit
   at once, the second save is refused instead of overwriting.
+- **Final procedure** of a synthesis (📄 on the entry): the reaction scheme drawn by Kekulex, a reagents table from
+  the stoichiometry, and a journal-style text drafted from the entry (amounts as "250 mg, 1.28 mmol, 1.0 equiv", the
+  steps of the Procedure section without crossed-out text, the yield, HPLC / MS / UV-vis from the samples' files),
+  edited on the page and saved with the entry. Exported as **Word (.docx)**, **PDF** (print) or **text**; each export
+  is recorded in the history.
+- Project owners **rename** a project and edit its description in place (the code stays: it is in every entry code).
 - **Signing**: the author signs a finished entry with their password, which closes the page (no more edits); another
   member can witness it, also with their password. Later notes go in dated, signed **addenda** below the page.
 - **Samples**: `AB-001-1` for products of experiment AB-001 (made straight from a molecule in the drawing: SMILES and
@@ -102,6 +108,10 @@ Type check of the browser app: `npm --prefix frontend run build`.
 python tools/sync_readers.py          copies LC viewer / Xpectra readers into backend/labcore (--check: only compare)
 node tools/sync_kekulex.mjs           copies Kekulex's web app into frontend/public/kekulex and adds the bridge
 ```
+
+The icon (a notebook page with a flask, on the notebook's teal, in the family of the LC viewer / Xpectra / Kekulex icons)
+is drawn by `tools/make_icon.py` (Pillow; LC viewer's .venv has it) into `frontend/public` (SVG, PNGs, favicon.ico,
+web-app manifest).
 
 Run the tests, commit the copies. Files already uploaded can be read again from their page ("Read again"). Each
 dataset records which reader version read it (`LC viewer 1.4.1 (fe5efe1)`).

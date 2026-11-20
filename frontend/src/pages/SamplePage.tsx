@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { api, canWrite, formatDate, formatSize, type Dataset, type Project, type Sample } from '../api'
 import DatasetView, { programOf } from '../components/DatasetView'
+import { useTitle } from '../identity'
 
 export default function SamplePage() {
   const { id } = useParams()
@@ -16,6 +17,7 @@ export default function SamplePage() {
   const input = useRef<HTMLInputElement>(null)
   const selected = Number(params.get('d')) || datasets[0]?.id
 
+  useTitle(sample && `${sample.code} ${sample.name}`)
   const loadDatasets = () => api.get<Dataset[]>(`datasets/?sample=${id}`).then(setDatasets)
   useEffect(() => {
     api.get<Sample>(`samples/${id}/`).then(async s => {

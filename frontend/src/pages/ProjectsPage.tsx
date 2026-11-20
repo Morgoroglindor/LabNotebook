@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type Project } from '../api'
+import { useTitle } from '../identity'
 
 export default function ProjectsPage() {
   const [projects, setProjects] = useState<Project[] | null>(null)
@@ -9,6 +10,7 @@ export default function ProjectsPage() {
   const [name, setName] = useState('')
   const [error, setError] = useState('')
 
+  useTitle('Projects')
   const load = () => api.get<Project[]>('projects/').then(setProjects).catch(e => setError(e.message))
   useEffect(() => { load() }, [])
 
@@ -51,6 +53,10 @@ export default function ProjectsPage() {
           ))}
         </div>
       )}
+      <footer className="family-foot">
+        <img src="/icon.svg" alt="" /> <b>Lab notebook</b> · the group's notebook, with
+        <span><i className="dot lc" />LC viewer</span><span><i className="dot xp" />Xpectra</span><span><i className="dot kx" />Kekulex</span> inside
+      </footer>
     </div>
   )
 }

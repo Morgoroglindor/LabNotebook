@@ -2,6 +2,7 @@ import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useAuth } from './auth'
 import ExperimentPage from './pages/ExperimentPage'
 import LoginPage from './pages/LoginPage'
+import ProcedurePage from './pages/ProcedurePage'
 import ProjectPage from './pages/ProjectPage'
 import ProjectsPage from './pages/ProjectsPage'
 import SamplePage from './pages/SamplePage'
@@ -24,7 +25,7 @@ export default function App() {
     <div className="app">
       {user && (
         <header className="topbar">
-          <Link to="/" className="brand"><span className="logo">⚗</span>Lab notebook</Link>
+          <Link to="/" className="brand"><img src="/icon.svg" alt="" className="logo-img" />Lab notebook</Link>
           <span className="spacer" />
           {user.is_staff && <a href="/admin/" className="button ghost small" title="Accounts, and fixing records by hand">Admin</a>}
           <ThemeButton />
@@ -38,6 +39,7 @@ export default function App() {
           <Route path="/" element={<ProjectsPage />} />
           <Route path="/p/:id" element={<ProjectPage />} />
           <Route path="/e/:id" element={<ExperimentPage />} />
+          <Route path="/e/:id/procedure" element={<ProcedurePage />} />
           <Route path="/s/:id" element={<SamplePage />} />
           <Route path="*" element={<div className="center">Page not found. <Link to="/">Projects</Link></div>} />
         </Routes>

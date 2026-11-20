@@ -66,6 +66,8 @@ class Experiment(models.Model):
     inchikeys = models.TextField(blank=True, help_text='InChIKeys of the drawing, space separated, for search')
     stoich = models.JSONField(default=dict, blank=True,
                               help_text='What was typed in the stoichiometry table, per molecule (InChIKey or SMILES)')
+    procedure = models.JSONField(default=dict, blank=True,
+                                 help_text='The final procedure written from the entry (for a thesis, paper or SI)')
     version = models.PositiveIntegerField(default=0)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True, help_text='The day of the entry: never changes')
@@ -109,8 +111,8 @@ class Experiment(models.Model):
         Experiment.objects.filter(pk=self.pk).update(version=self.version)
         return ExperimentVersion.objects.create(experiment=self, version=self.version, title=self.title,
                                                 status=self.status, body=self.body, drawing=self.drawing,
-                                                smiles=self.smiles, stoich=self.stoich, saved_by=user,
-                                                changes=list(changes))
+                                                smiles=self.smiles, stoich=self.stoich, procedure=self.procedure,
+                                                saved_by=user, changes=list(changes))
 
 
 class ExperimentVersion(models.Model):
@@ -122,6 +124,7 @@ class ExperimentVersion(models.Model):
     drawing = models.JSONField(null=True, blank=True)
     smiles = models.TextField(blank=True)
     stoich = models.JSONField(default=dict, blank=True)
+    procedure = models.JSONField(default=dict, blank=True)
     saved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+', null=True)
     saved_at = models.DateTimeField(auto_now_add=True)
     changes = models.JSONField(default=list, blank=True, help_text='Fields changed since the version before')
