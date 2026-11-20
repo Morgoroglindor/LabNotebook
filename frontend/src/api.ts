@@ -1,0 +1,93 @@
+// The backend's REST API (Django, /api/...). Session cookie for login; the CSRF token from its cookie on changes.
+
+export type Role = 'owner' | 'member' | 'viewer'
+export interface User { id: number; username: string; name: string; is_staff: boolean }
+export interface Project {
+  id: number; code: string; name: string; description: string; archived: boolean; created_at: string
+  my_role: Role | null; experiment_count: number; sample_count: number
+}
+export interface Member { id: number; user: User; role: Role }
+export interface Sample {
+  id: number; code: string; project: number; experiment: number | null; experiment_code: string | null
+  number: number; name: string; smiles: string; inchikey: string; notes: string; created_at: string; dataset_count: number
+}
+export interface ExperimentListItem {
+  id: number; code: string; project: number; number: number; title: string; status: 'draft' | 'ongoing' | 'done'
+  version: number; created_by: User; created_at: string; updated_at: string
+}
+export interface Molecule { smiles: string; inchikey: string; formula: string; exact: number; mw: number; role: 'reactant' | 'product' | null }
+export interface Experiment extends ExperimentListItem {
+  project_code: string; body: Record<string, unknown>; drawing: Record<string, unknown> | null
+  smiles: string; inchikeys: string; stoich: Record<string, Record<string, number | boolean>>; samples: Sample[]
+}
+export interface VersionItem { version: number; title: string; saved_at: string; saved_by: User | null }
+export interface Plot {
+  id: string; title: string; xlabel: string; ylabel: string; note?: string
+  traces: { name: string; x: (number | null)[]; y: (number | null)[] }[]
+  marks?: { x: number; label: string }[]
+}
+export interface Dataset {
+  id: number; sample: number; sample_code: string; original_name: string; size: number; sha256: string
+  technique: string; technique_label: string; reader: string; status: 'parsed' | 'failed' | 'stored'; error: string
+  summary: Record<string, any>; notes: string; uploaded_by: User; uploaded_at: string
+  preview?: { plots?: Plot[] }
+}
+
+export class ApiError extends Error {
+  status: number
+  data: any
+  constructor(status: number, data: any) {
+    super(messageOf(data) || `Request failed (${status})`)
+    this.status = status
+    this.data = data
+  }
+}
+
+function messageOf(data: any): string {
+  if (!data) return ''
+  if (typeof data === 'string') return data
+  if (data.detail) return String(data.detail)
+  return Object.entries(data).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(' ') : v}`).join('; ')
+}
+
+function csrf(): string {
+  return document.cookie.split('; ').find(c => c.startsWith('csrftoken='))?.split('=')[1] ?? ''
+}
+
+async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = { Accept: 'application/json' }
+  let payload: BodyInit | undefined
+  if (body instanceof FormData) payload = body
+  else if (body !== undefined) { headers['Content-Type'] = 'application/json'; payload = JSON.stringify(body) }
+  if (method !== 'GET') headers['X-CSRFToken'] = decodeURIComponent(csrf())
+  const r = await fetch(`/api/${url}`, { method, headers, body: payload, credentials: 'same-origin' })
+  const text = await r.text()
+  const data = text ? JSON.parse(text) : null
+  if (!r.ok) throw new ApiError(r.status, data)
+  return data as T
+}
+
+export const api = {
+  get: <T>(url: string) => request<T>('GET', url),
+  post: <T>(url: string, body?: unknown) => request<T>('POST', url, body ?? {}),
+  patch: <T>(url: string, body: unknown) => request<T>('PATCH', url, body),
+  del: <T>(url: string, body?: unknown) => request<T>('DELETE', url, body),
+}
+
+export const canWrite = (role: Role | null | undefined) => role === 'owner' || role === 'member'
+
+export function formatDate(s: string) {
+  return new Date(s).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+}
+
+export function formatSize(n: number) {
+  if (n < 1024) return `${n} B`
+  if (n < 1024 ** 2) return `${(n / 1024).toFixed(0)} kB`
+  return `${(n / 1024 ** 2).toFixed(1)} MB`
+}
+
+/** C9H9NO4 -> C₉H₉NO₄ (digits after an element or a closing bracket become subscripts). */
+export function formulaText(f: string) {
+  const sub = '₀₁₂₃₄₅₆₇₈₉'
+  return f.replace(/([A-Za-z)\]])(\d+)/g, (_m, a: string, d: string) => a + [...d].map(c => sub[Number(c)]).join(''))
+}

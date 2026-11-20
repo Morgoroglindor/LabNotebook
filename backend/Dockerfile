@@ -1,0 +1,17 @@
+# The notebook's API server: Django + the instrument readers, run by gunicorn behind Caddy.
+FROM python:3.13-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 DJANGO_DEBUG=0
+WORKDIR /app
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY . .
+RUN DJANGO_SECRET_KEY=build-only python manage.py collectstatic --noinput \
+    && useradd --create-home --uid 1000 notebook && mkdir -p /data/media && chown -R notebook /data /app
+USER notebook
+
+EXPOSE 8000
+# Uploads are read while the request waits (a large LC-MS file takes a few seconds), hence the long timeout.
+CMD ["sh", "-c", "python manage.py migrate --noinput && gunicorn config.wsgi --bind 0.0.0.0:8000 --workers 3 --timeout 300 --access-logfile -"]

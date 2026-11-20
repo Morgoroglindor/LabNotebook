@@ -1,0 +1,17 @@
+# Runtime packages of the notebook backend (exact versions). numpy / scipy / pandas / olefile / rainbow-api / openpyxl
+# match LC viewer and Xpectra, whose readers are in labcore/.
+boto3==1.44.7
+dj-database-url==3.1.2
+Django==6.0.10
+django-storages==1.14.6
+djangorestframework==3.18.3
+gunicorn==27.0.1
+numpy==2.5.4
+olefile==0.47
+openpyxl==3.1.5
+pandas==3.1.0
+psycopg==3.3.9
+psycopg-binary==3.3.9
+rainbow-api==1.5.5
+scipy==1.18.1
+whitenoise==6.12.0

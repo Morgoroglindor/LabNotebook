@@ -1,0 +1,131 @@
+import { useEffect, useRef, useState, type DragEvent } from 'react'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { api, canWrite, formatDate, formatSize, type Dataset, type Project, type Sample } from '../api'
+import DatasetView, { programOf } from '../components/DatasetView'
+
+export default function SamplePage() {
+  const { id } = useParams()
+  const [params, setParams] = useSearchParams()
+  const [sample, setSample] = useState<Sample | null>(null)
+  const [project, setProject] = useState<Project | null>(null)
+  const [datasets, setDatasets] = useState<Dataset[]>([])
+  const [error, setError] = useState('')
+  const [uploads, setUploads] = useState<string[]>([])
+  const [hint, setHint] = useState('auto')
+  const [drag, setDrag] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
+  const selected = Number(params.get('d')) || datasets[0]?.id
+
+  const loadDatasets = () => api.get<Dataset[]>(`datasets/?sample=${id}`).then(setDatasets)
+  useEffect(() => {
+    api.get<Sample>(`samples/${id}/`).then(async s => {
+      setSample(s)
+      setProject(await api.get<Project>(`projects/${s.project}/`))
+    }).catch(e => setError(e.message))
+    loadDatasets()
+  }, [id])
+
+  if (error) return <div className="page"><p className="error">{error}</p></div>
+  if (!sample || !project) return <div className="page muted">Loading…</div>
+  const write = canWrite(project.my_role)
+
+  async function upload(files: FileList | File[]) {
+    for (const f of Array.from(files)) {
+      setUploads(u => [...u, f.name])
+      try {
+        const fd = new FormData()
+        fd.append('sample', String(sample!.id))
+        fd.append('hint', hint)
+        fd.append('file', f)
+        const d = await api.post<Dataset>('datasets/', fd)
+        await loadDatasets()
+        setParams({ d: String(d.id) })
+      } catch (err) {
+        setError(`${f.name}: ${(err as Error).message}`)
+      } finally {
+        setUploads(u => u.filter(n => n !== f.name))
+      }
+    }
+  }
+
+  async function saveField(field: 'name' | 'smiles' | 'notes', value: string) {
+    if (value === sample![field]) return
+    setSample(await api.patch<Sample>(`samples/${sample!.id}/`, { [field]: value }))
+  }
+
+  const onDrop = (e: DragEvent) => { e.preventDefault(); setDrag(false); if (write && e.dataTransfer.files.length) upload(e.dataTransfer.files) }
+
+  return (
+    <div className="page wide">
+      <div className="crumbs">
+        <Link to="/">Projects</Link> / <Link to={`/p/${project.id}`}>{project.code}</Link> /{' '}
+        {sample.experiment && <><Link to={`/e/${sample.experiment}`}>{sample.experiment_code}</Link> /</>}
+      </div>
+      <div className="page-head">
+        <span className="code big">{sample.code}</span>
+        <input className="title-input" defaultValue={sample.name} placeholder="Sample name" readOnly={!write}
+          onBlur={e => saveField('name', e.target.value)} />
+      </div>
+      <div className="sample-fields">
+        <label>SMILES<input className="mono" defaultValue={sample.smiles} readOnly={!write} onBlur={e => saveField('smiles', e.target.value)} /></label>
+        {sample.inchikey && <label>InChIKey<input className="mono" value={sample.inchikey} readOnly /></label>}
+        <label className="grow">Notes<input defaultValue={sample.notes} readOnly={!write} placeholder="Purification, storage, appearance…" onBlur={e => saveField('notes', e.target.value)} /></label>
+      </div>
+
+      <section className="card">
+        <div className="section-head">
+          <h2 className="rule-title">Instrument data</h2>
+          {write && (
+            <span className="upload-controls">
+              <select value={hint} onChange={e => setHint(e.target.value)} title="Which program reads the file">
+                <option value="auto">Read as: automatic</option>
+                <option value="lc">Read as: chromatogram (LC viewer)</option>
+                <option value="spectrum">Read as: spectra (Xpectra)</option>
+              </select>
+              <button className="primary" onClick={() => input.current?.click()}>Upload files</button>
+              <input ref={input} type="file" multiple hidden onChange={e => { if (e.target.files) upload(e.target.files); e.target.value = '' }} />
+            </span>
+          )}
+        </div>
+        {write && (
+          <div className={drag ? 'dropzone over' : 'dropzone'} onDragOver={e => { e.preventDefault(); setDrag(true) }}
+            onDragLeave={() => setDrag(false)} onDrop={onDrop} onClick={() => input.current?.click()}>
+            {uploads.length ? `Reading ${uploads.join(', ')}…` : <>Drop instrument files here — <b>LC viewer</b>: .lcd, .qgd, .cdf, mzML, Agilent .D / Waters .raw folders as .zip · <b>Xpectra</b>: .DSW, .BSW, .BSK, .FBSW, JASCO, JCAMP, SPC, OPUS, CSV…</>}
+          </div>
+        )}
+        {datasets.length === 0 ? <p className="muted" style={{ marginBottom: 0 }}>No data files yet.</p> : (
+          <div className="files-strip">
+            {datasets.map(d => {
+              const prog = programOf(d)
+              return (
+                <button key={d.id} className={`file-card ${d.id === selected ? 'active' : ''}`} onClick={() => setParams({ d: String(d.id) })} title={d.original_name}>
+                  <div className="name"><span className={`app-dot ${prog || 'none'}`} />{d.original_name}</div>
+                  <div className="line">{d.status === 'failed' ? 'not read' : d.technique_label} · {formatSize(d.size)} · {formatDate(d.uploaded_at)}</div>
+                  <div className="result">{headline(d)}</div>
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </section>
+      {selected && <DatasetView key={selected} id={selected} write={write} onChanged={loadDatasets} />}
+    </div>
+  )
+}
+
+/** One line per file in the list: what matters most for its kind. */
+function headline(d: Dataset) {
+  const s = d.summary
+  if (d.status === 'failed') return <span className="error">{d.error.slice(0, 120)}</span>
+  if (s.kind === 'chromatogram') {
+    const m = s.main_peak
+    return m ? `${s.peak_count} peaks · main ${m.rt.toFixed(2)} min, ${m.area_pct.toFixed(1)} % area${s.channel_nm ? ` at ${s.channel_nm} nm` : ''}` : 'no peaks found'
+  }
+  if (s.kind === 'spectra') {
+    const t = s.traces?.[0]
+    if (s.count === 1 && t?.lambda_max) return `λmax ${t.lambda_max.toFixed(1)} nm${t.excitation_nm ? ` (Ex ${t.excitation_nm} nm)` : ''}`
+    return `${s.count} spectra`
+  }
+  if (s.kind === 'kinetics') return `${s.count} kinetics columns`
+  return ''
+}

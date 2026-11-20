@@ -1,0 +1,47 @@
+import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { useAuth } from './auth'
+import ExperimentPage from './pages/ExperimentPage'
+import LoginPage from './pages/LoginPage'
+import ProjectPage from './pages/ProjectPage'
+import ProjectsPage from './pages/ProjectsPage'
+import SamplePage from './pages/SamplePage'
+import { cycleTheme, useThemeChoice } from './theme'
+
+export function ThemeButton() {
+  const choice = useThemeChoice()
+  const label = { system: 'Theme: follow the system', light: 'Theme: light', dark: 'Theme: dark' }[choice]
+  return <button className="icon" title={`${label} (click to change)`} onClick={cycleTheme}>{choice === 'system' ? '◐' : choice === 'light' ? '☀' : '☾'}</button>
+}
+
+export default function App() {
+  const { user, ready, logout } = useAuth()
+  const location = useLocation()
+  if (!ready) return <div className="center muted">Loading…</div>
+  if (!user && location.pathname !== '/login') return <Navigate to="/login" replace state={{ from: location.pathname }} />
+  const initials = user ? user.name.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase() : ''
+
+  return (
+    <div className="app">
+      {user && (
+        <header className="topbar">
+          <Link to="/" className="brand"><span className="logo">⚗</span>Lab notebook</Link>
+          <span className="spacer" />
+          {user.is_staff && <a href="/admin/" className="button ghost small" title="Accounts, and fixing records by hand">Admin</a>}
+          <ThemeButton />
+          <span className="user"><span className="avatar">{initials}</span>{user.name}</span>
+          <button className="small ghost" onClick={logout}>Log out</button>
+        </header>
+      )}
+      <main>
+        <Routes>
+          <Route path="/login" element={user ? <Navigate to="/" replace /> : <LoginPage />} />
+          <Route path="/" element={<ProjectsPage />} />
+          <Route path="/p/:id" element={<ProjectPage />} />
+          <Route path="/e/:id" element={<ExperimentPage />} />
+          <Route path="/s/:id" element={<SamplePage />} />
+          <Route path="*" element={<div className="center">Page not found. <Link to="/">Projects</Link></div>} />
+        </Routes>
+      </main>
+    </div>
+  )
+}

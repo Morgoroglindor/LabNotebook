@@ -1,0 +1,30 @@
+# One address for everything: the browser app, /api (Django), /admin. Caddy gets and renews the HTTPS certificate
+# for $DOMAIN by itself (the domain's DNS must point at this server, ports 80 and 443 open).
+{$DOMAIN:localhost} {
+	encode zstd gzip
+	request_body {
+		max_size 600MB
+	}
+
+	@backend path /api/* /admin/* /static/*
+	handle @backend {
+		reverse_proxy backend:8000 {
+			transport http {
+				read_timeout 5m
+			}
+		}
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+		-Server
+	}
+}

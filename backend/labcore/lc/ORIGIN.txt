@@ -1,0 +1,4 @@
+Copied by tools/sync_readers.py from LC_viewer_project
+version 1.4.1
+commit fe5efe1 LC viewer 1.4.1
+Do not edit these copies: fix the reader in its program, then run the sync again.
