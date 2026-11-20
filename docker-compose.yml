@@ -51,7 +51,7 @@ services:
 
   # Optional: a temporary public link (https://<words>.trycloudflare.com) to this notebook through a Cloudflare quick
   # tunnel, for testers on other networks; no account, no router changes. Started and stopped by tools/lan/tunnel.ps1
-  # (docker compose --profile tunnel ...). Each start gives a new link.
+  # (docker compose --profile tunnel ...). A new start of the container gives a new link.
   tunnel:
     image: cloudflare/cloudflared:latest
     profiles: [tunnel]

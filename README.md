@@ -228,8 +228,9 @@ powershell -ExecutionPolicy Bypass -File tools\lan\tunnel.ps1
 ```
 
 It starts the stack and the tunnel, reads the link from the tunnel's log (`https://<words>.trycloudflare.com`), writes
-it into `.env` (`TUNNEL_ORIGIN`, so logins and saves through it are accepted) and prints it. **Each start gives a new
-link.** `tools\lan\tunnel-stop.ps1` closes it. While it runs anyone with the link reaches the login page: make each
+it into `.env` (`TUNNEL_ORIGIN`, so logins and saves through it are accepted) and prints it. Running it again while
+the link works only prints the same link; a **new link** comes (and the old one stops working) after the PC restarted,
+after `tools\lan\tunnel-stop.ps1`, or with `tunnel.ps1 -New`. `tools\lan\tunnel-stop.ps1` closes it. While it runs anyone with the link reaches the login page: make each
 tester their own account, and close the link when testing is over. Uploads through the link are limited to 100 MB per
 file (Cloudflare). The PC must stay on and awake.
 

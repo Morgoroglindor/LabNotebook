@@ -1,15 +1,32 @@
 # A temporary public link to the lab notebook running on this PC, for testers on other networks (another house,
 # another city), through a Cloudflare quick tunnel: https://<random words>.trycloudflare.com. No account, nothing to
 # install on Windows (it runs as a Docker container), no router or firewall changes, no administrator rights:
-#   powershell -ExecutionPolicy Bypass -File tools\lan\tunnel.ps1
-# Each start gives a NEW link (send the new one). Stop it with tools\lan\tunnel-stop.ps1.
+#   powershell -ExecutionPolicy Bypass -File tools\lan\tunnel.ps1          (prints the link; keeps a link that works)
+#   powershell -ExecutionPolicy Bypass -File tools\lan\tunnel.ps1 -New     (closes it and makes a new link)
+# Running it again while the link works only prints that link again: the link you sent keeps working. A new link is
+# made when there is none (first start, after tunnel-stop.ps1, after the PC restarted) or with -New.
+# Stop it with tools\lan\tunnel-stop.ps1.
 # While it runs, anyone with the link reaches the notebook's login page: give testers their own accounts (Accounts page)
 # and stop the tunnel when testing is over. The PC must stay on and awake. Uploads through the link are limited to
 # 100 MB per file (Cloudflare's limit).
+param([switch]$New)
 $ErrorActionPreference = 'Stop'
 $project = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$envFile = Join-Path $project '.env'
 # docker writes its progress to the error stream: not a failure (check $LASTEXITCODE instead)
 function Compose { $ErrorActionPreference = 'Continue'; wsl.exe -d Debian -u root --cd "$project" -- docker compose --profile tunnel @args 2>&1 | ForEach-Object { "$_" } }
+function Answers($url) {
+    try { return (Invoke-WebRequest "$url/api/auth/me/" -UseBasicParsing -TimeoutSec 10).StatusCode -eq 200 } catch { return $false }
+}
+function Show($link, $note) {
+    Write-Host ''
+    Write-Host '  ============================================================'
+    Write-Host "   Link for testers (any network):  $link"
+    Write-Host "   $note"
+    Write-Host '   Make each tester an account first (Accounts, top bar).'
+    Write-Host '   Stop:  tools\lan\tunnel-stop.ps1'
+    Write-Host '  ============================================================'
+}
 
 # keep Debian (and Docker) running while the link is in use: WSL stops it when nothing on Windows uses it
 $keep = Get-CimInstance Win32_Process -Filter "Name = 'wsl.exe'" | Where-Object { $_.CommandLine -match 'labnotebook-keepalive' }
@@ -18,36 +35,38 @@ if (-not $keep) {
     Start-Sleep -Seconds 3
 }
 
-Write-Host 'Starting the notebook and the tunnel...'
-Compose up -d --build db backend web
+Write-Host 'Starting the notebook...'
+Compose up -d --build db backend web | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'docker compose did not start the notebook' }
-Compose rm -sf tunnel | Out-Null            # an old tunnel's link is dead: start a fresh one
-Compose up -d tunnel
+
+# a tunnel that is running and answers keeps its link (unless -New)
+$current = (Get-Content $envFile | Where-Object { $_ -match '^TUNNEL_ORIGIN=' }) -replace '^TUNNEL_ORIGIN=', ''
+$running = (Compose ps --status running --services) -contains 'tunnel'
+if (-not $New -and $current -and $running -and (Answers $current)) {
+    Show $current 'Already open: the same link as before.'
+    exit
+}
+
+Write-Host 'Opening a new link...'
+Compose rm -sf tunnel | Out-Null            # a stopped or replaced tunnel's link is dead: start a fresh one
+Compose up -d tunnel | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'docker compose did not start the tunnel' }
 
 # the link appears in the tunnel's log after a few seconds
 $link = $null
 foreach ($i in 1..60) {
     Start-Sleep -Seconds 1
-    $log = (Compose logs tunnel 2>&1) -join "`n"
+    $log = (Compose logs tunnel) -join "`n"
     if ($log -match '(https://[a-z0-9-]+\.trycloudflare\.com)') { $link = $Matches[1]; break }
 }
 if (-not $link) { Compose logs --tail 20 tunnel; throw 'The tunnel did not give a link (see its log above). Is the internet connection up?' }
 
 # tell the notebook to accept requests from that address (logins and saves check where they come from)
-$envFile = Join-Path $project '.env'
 $lines = @(Get-Content $envFile | Where-Object { $_ -notmatch '^TUNNEL_ORIGIN=' }) + "TUNNEL_ORIGIN=$link"
 [IO.File]::WriteAllText($envFile, (($lines -join "`n") + "`n"))      # Unix line ends: Docker reads this file
 Compose up -d backend | Out-Null
 
 # wait until the link answers (Cloudflare needs a few seconds to route a new tunnel)
-foreach ($i in 1..30) {
-    try { if ((Invoke-WebRequest "$link/api/auth/me/" -UseBasicParsing -TimeoutSec 10).StatusCode -eq 200) { break } } catch { Start-Sleep -Seconds 2 }
-}
+foreach ($i in 1..30) { if (Answers $link) { break }; Start-Sleep -Seconds 2 }
 
-Write-Host ''
-Write-Host '  ============================================================'
-Write-Host "   Link for testers (any network):  $link"
-Write-Host '   Make each tester an account first (Accounts, top bar).'
-Write-Host '   Stop:  tools\lan\tunnel-stop.ps1   (the next start gives a new link)'
-Write-Host '  ============================================================'
+Show $link 'NEW link: links sent before no longer work.'
