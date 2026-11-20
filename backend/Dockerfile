@@ -14,4 +14,4 @@ USER notebook
 
 EXPOSE 8000
 # Uploads are read while the request waits (a large LC-MS file takes a few seconds), hence the long timeout.
-CMD ["sh", "-c", "python manage.py migrate --noinput && gunicorn config.wsgi --bind 0.0.0.0:8000 --workers 3 --timeout 300 --access-logfile -"]
+CMD ["sh", "-c", "python manage.py migrate --noinput && python manage.py read_pending && gunicorn config.wsgi --bind 0.0.0.0:8000 --workers 3 --timeout 300 --access-logfile -"]

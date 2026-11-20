@@ -1,0 +1,92 @@
+"""
+The words of an entry (for search) and the codes written in it (for links): BT-001 is entry 1 of project BT,
+BT-001-1 sample 1 of that entry, BT-S002 sample 2 of the project itself.
+"""
+import re
+
+from .models import EntryLink, Experiment, Project, Sample
+
+
+def plain_text(doc):
+    """The text of an editor document, one line per block; crossed-out text is kept (it is still in the record)."""
+    lines = []
+
+    def inline(n):
+        if n.get('type') == 'text':
+            return n.get('text', '')
+        if n.get('type') == 'hardBreak':
+            return ' '
+        return ''.join(inline(c) for c in n.get('content') or [])
+
+    def walk(n):
+        t = n.get('type')
+        if t in ('heading', 'paragraph'):
+            lines.append(inline(n))
+        elif t == 'tableRow':
+            lines.append(' | '.join(inline(c) for c in n.get('content') or []))
+        elif t == 'fileEmbed':
+            lines.append(f"[file: {(n.get('attrs') or {}).get('name', '')}]")
+        elif t == 'datasetEmbed':
+            lines.append(f"[data: {(n.get('attrs') or {}).get('name', '')}]")
+        else:
+            for c in n.get('content') or []:
+                walk(c)
+
+    walk(doc or {})
+    return '\n'.join(line for line in lines if line.strip())
+
+
+def _pattern(codes):
+    alt = '|'.join(sorted((re.escape(c) for c in codes), key=len, reverse=True))
+    num = r'(\d{3}|[1-9]\d{3,})'                # 001 ... 999, then 1000 ... (no leading zero beyond three digits)
+    return re.compile(rf'(?<![\w-])({alt})-(?:{num}(?:-([1-9]\d*))?|S{num})(?![\w-])')
+
+
+def find_codes(text, projects=None):
+    """[(code, project code, entry number or None, sample number or None, project-sample number or None)]."""
+    codes = list((projects or Project.objects.all()).values_list('code', flat=True))
+    if not codes or not text:
+        return []
+    out = []
+    for m in _pattern(codes).finditer(text):
+        p, entry, sample, psample = m.group(1), m.group(2), m.group(3), m.group(4)
+        out.append((m.group(0), p, int(entry) if entry else None, int(sample) if sample else None,
+                    int(psample) if psample else None))
+    return out
+
+
+def resolve(code_tuple):
+    """The entry or sample a found code names (None when there is no such record)."""
+    _code, p, entry, sample, psample = code_tuple
+    if psample is not None:
+        return Sample.objects.filter(project__code=p, experiment__isnull=True, number=psample).first()
+    exp = Experiment.objects.filter(project__code=p, number=entry).first()
+    if exp is None or sample is None:
+        return exp
+    return Sample.objects.filter(experiment=exp, number=sample).first()
+
+
+def update_links(exp):
+    """Rebuild the entry's links from the codes in its text (its own code is not a link)."""
+    found = {}
+    for c in find_codes(exp.text):
+        if c[0] != exp.code:
+            found[c[0]] = resolve(c)
+    EntryLink.objects.filter(source=exp).exclude(code__in=found).delete()
+    for code, target in found.items():
+        EntryLink.objects.update_or_create(source=exp, code=code, defaults=dict(
+            experiment=target if isinstance(target, Experiment) else None,
+            sample=target if isinstance(target, Sample) else None))
+
+
+def strip_for_repeat(doc):
+    """An entry's text for a repeat: the plan without what belonged to the first run (dates, files, data, crossings-out)."""
+    def clean(n):
+        if n.get('type') in ('dateStamp', 'fileEmbed', 'datasetEmbed'):
+            return None
+        if n.get('type') == 'text':
+            return None if any(m.get('type') == 'strike' for m in n.get('marks') or []) else n
+        if 'content' in n:
+            return {**n, 'content': [c for c in (clean(x) for x in n['content']) if c is not None]}
+        return n
+    return clean(doc or {'type': 'doc', 'content': []}) or {'type': 'doc', 'content': []}

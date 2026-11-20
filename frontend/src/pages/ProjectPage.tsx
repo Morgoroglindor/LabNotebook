@@ -1,20 +1,19 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import StructureSearch from '../components/StructureSearch'
 import { api, canWrite, formatDate, longDay, timeOf, type AuditEvent, type ExperimentListItem, type Member, type Project, type Role, type Sample,
   type User } from '../api'
 import { eventLine } from '../components/HistoryPanel'
 import { useTitle } from '../identity'
+import { DataTab, NewEntryButton, TemplatesTab } from '../components/ProjectTabs'
 
-type Tab = 'experiments' | 'samples' | 'structures' | 'history' | 'members'
+type Tab = 'experiments' | 'samples' | 'data' | 'structures' | 'templates' | 'history' | 'members'
 
 export default function ProjectPage() {
   const { id } = useParams()
-  const navigate = useNavigate()
   const [project, setProject] = useState<Project | null>(null)
   const [tab, setTab] = useState<Tab>('experiments')
   const [error, setError] = useState('')
-  const [creating, setCreating] = useState(false)
 
   useEffect(() => { api.get<Project>(`projects/${id}/`).then(setProject).catch(e => setError(e.message)) }, [id])
   useTitle(project && `${project.code} ${project.name}`)
@@ -29,16 +28,6 @@ export default function ProjectPage() {
     catch (err) { setError((err as Error).message) }
   }
 
-  async function newEntry() {
-    setCreating(true)
-    try {
-      // "Experiment of <today>" with the notebook sections; the title is changed on the page
-      const day = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })   // the user's own date
-      const x = await api.post<{ id: number }>('experiments/', { project: project!.id, title: `Experiment of ${day}` })
-      navigate(`/e/${x.id}`)
-    } catch (err) { setError((err as Error).message); setCreating(false) }
-  }
-
   return (
     <div className="page">
       <div className="crumbs"><Link to="/">Projects</Link> /</div>
@@ -51,22 +40,23 @@ export default function ProjectPage() {
           ) : project.name}
         </h1>
         <span className="chip">{project.my_role}</span>
-        {write && <button className="primary" disabled={creating} onClick={newEntry} title="A new page dated today; give it a title there">
-          ＋ New entry for today</button>}
+        {write && <NewEntryButton project={project} onError={setError} />}
       </div>
       {project.my_role === 'owner' ? (
         <input className="desc-input" defaultValue={project.description} key={`d${project.description}`} placeholder="Add a description of the project…"
           onBlur={e => rename('description', e.target.value)} onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
       ) : project.description && <p className="muted" style={{ marginTop: 0 }}>{project.description}</p>}
       <nav className="tabs">
-        {([['experiments', `Notebook (${project.experiment_count})`], ['samples', `Samples (${project.sample_count})`],
-          ['structures', 'Structure search'], ['history', 'History'], ['members', 'Members']] as [Tab, string][]).map(([t, label]) => (
+        {([['experiments', `Notebook (${project.experiment_count})`], ['samples', `Samples (${project.sample_count})`], ['data', 'Data'],
+          ['structures', 'Structure search'], ['templates', 'Templates'], ['history', 'History'], ['members', 'Members']] as [Tab, string][]).map(([t, label]) => (
           <button key={t} className={tab === t ? 'tab active' : 'tab'} onClick={() => setTab(t)}>{label}</button>
         ))}
       </nav>
       {tab === 'experiments' && <Notebook project={project} />}
       {tab === 'samples' && <Samples project={project} write={write} />}
+      {tab === 'data' && <DataTab project={project} />}
       {tab === 'structures' && <StructureSearch projectId={project.id} />}
+      {tab === 'templates' && <TemplatesTab project={project} />}
       {tab === 'history' && <ProjectHistory project={project} />}
       {tab === 'members' && <Members project={project} />}
     </div>

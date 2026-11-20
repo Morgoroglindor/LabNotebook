@@ -13,7 +13,9 @@ const LABEL: Record<string, string> = {
   'data placed in text': 'placed data in the text', 'data taken out of text': 'took data out of the text',
   'sample created': 'added a sample', 'data file uploaded': 'uploaded a data file', 'data file read again': 'read a data file again',
   'file notes changed': 'changed the notes of a data file', signed: 'signed the entry (locked)', witnessed: 'witnessed the entry',
-  'addendum added': 'added an addendum',
+  'addendum added': 'added an addendum', restored: 'brought back an older version', repeated: 'repeated the entry',
+  'archive made': 'made the signed archive', 'comment added': 'commented', 'comment resolved': 'resolved a comment',
+  'witness requested': 'asked for a witness', 'procedure edited': 'edited the final procedure', 'procedure exported': 'exported the final procedure',
 }
 const ICON: Record<string, string> = { signed: '✍', witnessed: '👁', 'entry created': '✚', 'addendum added': '✚' }
 
@@ -40,7 +42,7 @@ export function eventLine(e: AuditEvent, withCode = false) {
   )
 }
 
-export default function HistoryPanel({ experimentId, onClose, refreshKey }: { experimentId: number; onClose: () => void; refreshKey: number }) {
+export default function HistoryPanel({ experimentId, onClose, refreshKey, onRestored }: { experimentId: number; onClose: () => void; refreshKey: number; onRestored?: () => void }) {
   const [events, setEvents] = useState<AuditEvent[] | null>(null)
   const [compare, setCompare] = useState<number | null>(null)
   const [filter, setFilter] = useState<'all' | 'text' | 'files' | 'signatures'>('all')
@@ -81,7 +83,7 @@ export default function HistoryPanel({ experimentId, onClose, refreshKey }: { ex
                       <> · <button className="link small" onClick={() => setCompare(compare === e.id ? null : e.id)}>
                         {compare === e.id ? 'hide changes' : `compare v${e.version - 1} → v${e.version}`}</button></>
                     )}
-                    {compare === e.id && e.version != null && <VersionDiff experimentId={experimentId} version={e.version} />}
+                    {compare === e.id && e.version != null && <VersionDiff experimentId={experimentId} version={e.version} onRestored={onRestored} />}
                   </div>
                 </li>
               ))}
@@ -95,7 +97,8 @@ export default function HistoryPanel({ experimentId, onClose, refreshKey }: { ex
 
 interface Version { version: number; title: string; status: string; body: any; smiles: string; stoich: any; saved_at: string; saved_by: { name: string } | null; changes: string[] }
 
-function VersionDiff({ experimentId, version }: { experimentId: number; version: number }) {
+function VersionDiff({ experimentId, version, onRestored }: { experimentId: number; version: number; onRestored?: () => void }) {
+  const [restoring, setRestoring] = useState(false)
   const [pair, setPair] = useState<[Version, Version] | null>(null)
   useEffect(() => {
     Promise.all([version - 1, version].map(v => api.get<Version>(`experiments/${experimentId}/versions/?version=${v}`))).then(([a, b]) => setPair([a, b]))
@@ -114,6 +117,11 @@ function VersionDiff({ experimentId, version }: { experimentId: number; version:
       <div className="muted small" style={{ marginBottom: '.3rem' }}>
         v{version - 1} → v{version} · {pair![1].changes.join(', ') || 'no field changed'} · <span className="add">+{added}</span> <span className="del">−{removed}</span> words
         {JSON.stringify(pair![0].stoich) !== JSON.stringify(pair![1].stoich) && ' · stoichiometry values changed'}
+        {onRestored && <> · <button className="link small" disabled={restoring} title="Its text, drawing, stoichiometry, procedure and title become the next version; nothing is erased"
+          onClick={async () => {
+            if (!confirm(`Bring back version ${version - 1}? It becomes the next version; the later ones stay in the history.`)) return
+            setRestoring(true); await api.post(`experiments/${experimentId}/restore/`, { version: version - 1 }); onRestored()
+          }}>bring back v{version - 1}</button></>}
       </div>
       <pre>{parts.map((p, i) => p.added ? <ins key={i}>{p.value}</ins> : p.removed ? <del key={i}>{p.value}</del>
         : <span key={i}>{p.value.length > 400 ? `${p.value.slice(0, 160)} … ${p.value.slice(-160)}` : p.value}</span>)}</pre>

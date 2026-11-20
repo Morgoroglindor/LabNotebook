@@ -68,6 +68,14 @@ class Experiment(models.Model):
                               help_text='What was typed in the stoichiometry table, per molecule (InChIKey or SMILES)')
     procedure = models.JSONField(default=dict, blank=True,
                                  help_text='The final procedure written from the entry (for a thesis, paper or SI)')
+    text = models.TextField(blank=True, help_text='The words of the text, for search (made on every save)')
+    molecules = models.JSONField(default=list, blank=True,
+                                 help_text='The molecules of the drawing: [{inchikey, smiles, formula, role}], for lineage')
+    repeat_of = models.ForeignKey('self', on_delete=models.PROTECT, null=True, blank=True, related_name='repeats',
+                                  help_text='The entry this one repeats')
+    archive = models.FileField(upload_to='archives/', max_length=500, blank=True,
+                               help_text='Made when the entry is signed: the page, its files and their SHA-256, as a zip')
+    archive_sha256 = models.CharField(max_length=64, blank=True)
     version = models.PositiveIntegerField(default=0)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True, help_text='The day of the entry: never changes')
@@ -188,8 +196,8 @@ class Dataset(models.Model):
     TECHNIQUES = [(LC, 'Chromatography (LC / GC / MS)'), (UVVIS, 'UV-vis'), (FLUOR, 'Fluorescence'), (IR, 'Infrared'),
                   (RAMAN, 'Raman'), (XRD, 'X-ray diffraction'), (CD, 'Circular dichroism'), (KINETICS, 'Kinetics'),
                   (OTHER, 'Other')]
-    PARSED, FAILED, STORED = 'parsed', 'failed', 'stored'
-    STATUSES = [(PARSED, 'Read'), (FAILED, 'Could not be read'), (STORED, 'Stored only')]
+    PARSED, FAILED, STORED, READING = 'parsed', 'failed', 'stored', 'reading'
+    STATUSES = [(PARSED, 'Read'), (FAILED, 'Could not be read'), (STORED, 'Stored only'), (READING, 'Being read')]
 
     sample = models.ForeignKey(Sample, on_delete=models.PROTECT, related_name='datasets')
     file = models.FileField(upload_to=dataset_path, max_length=500)
@@ -206,6 +214,7 @@ class Dataset(models.Model):
                                help_text='The data as the reader read it (numpy .npz), for the interactive viewers; '
                                          'made again from the raw file whenever needed')
     notes = models.TextField(blank=True)
+    hint = models.CharField(max_length=20, default='auto', help_text='How the file is to be read (auto, lc, spectrum)')
     uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
     uploaded_at = models.DateTimeField(auto_now_add=True)
 
@@ -299,3 +308,65 @@ def audit(user, action, *, project=None, experiment=None, sample=None, dataset=N
     return AuditEvent.objects.create(user=user if user is not None and user.is_authenticated else None, action=action,
                                      project=project, experiment=experiment, sample=sample, dataset=dataset,
                                      attachment=attachment, version=version, detail=detail)
+
+
+class EntryLink(models.Model):
+    """A code written in an entry's text (BT-001, BT-001-1, BT-S002) and what it points to; rebuilt on every save."""
+    source = models.ForeignKey(Experiment, on_delete=models.CASCADE, related_name='links_out')
+    code = models.CharField(max_length=40)
+    experiment = models.ForeignKey(Experiment, on_delete=models.CASCADE, null=True, related_name='links_in')
+    sample = models.ForeignKey(Sample, on_delete=models.CASCADE, null=True, related_name='links_in')
+
+    class Meta:
+        unique_together = [('source', 'code')]
+
+
+class Template(models.Model):
+    """A starting page for new entries ("HPLC purity check", "Recrystallisation"), for one project or the whole lab."""
+    name = models.CharField(max_length=120)
+    description = models.CharField(max_length=300, blank=True)
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, null=True, blank=True, related_name='templates',
+                                help_text='Empty: for every project')
+    body = models.JSONField(default=dict)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    archived = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name
+
+
+class Comment(models.Model):
+    """A remark on an entry (a supervisor's review, a question) that is not part of its text."""
+    experiment = models.ForeignKey(Experiment, on_delete=models.PROTECT, related_name='comments')
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+    body = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    resolved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+', null=True, blank=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['created_at']
+
+
+class Notification(models.Model):
+    """Something for one person: a comment on their entry, a request to witness, being mentioned."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='notifications')
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='+')
+    kind = models.CharField(max_length=30)
+    experiment = models.ForeignKey(Experiment, on_delete=models.CASCADE, null=True, related_name='+')
+    text = models.CharField(max_length=300)
+    created_at = models.DateTimeField(auto_now_add=True)
+    read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+
+def notify(user, actor, kind, text, experiment=None):
+    if user is None or (actor is not None and user.pk == actor.pk):
+        return None
+    return Notification.objects.create(user=user, actor=actor, kind=kind, text=text[:300], experiment=experiment)

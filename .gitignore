@@ -15,3 +15,5 @@ frontend/dist/
 # Server
 .env
 backups/
+backend/e2e.sqlite3
+backend/e2e-media/

@@ -1,0 +1,131 @@
+// The notebook as a person uses it, in a real browser (Edge), against a throwaway backend (see playwright.config.ts).
+import { expect, test, type Page } from '@playwright/test'
+
+const PW = process.env.E2E_PASSWORD!
+
+async function login(page: Page, user: string) {
+  await page.goto('/login')
+  await page.getByLabel('User name').fill(user)
+  await page.getByLabel('Password').fill(PW)
+  await page.getByRole('button', { name: 'Log in' }).click()
+  await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible()
+}
+
+function spectrumCsv() {
+  const rows = []
+  for (let w = 300; w <= 700; w++) rows.push(`${w}.0,${(0.8 * Math.exp(-(((w - 480) / 25) ** 2)) + 0.02).toFixed(5)}`)
+  return Buffer.from(`Wavelength (nm),Abs\n${rows.join('\n')}\n`)
+}
+
+test.describe.configure({ mode: 'serial' })
+
+test('a day in the notebook: entry, text, sample, data, signature, search', async ({ page }) => {
+  await login(page, 'ana')
+
+  // project
+  await page.getByRole('button', { name: '＋ New project' }).click()
+  await page.getByPlaceholder('AB', { exact: true }).fill('E2')
+  await page.getByPlaceholder('Betalain synthesis').fill('Browser test project')
+  await page.getByRole('button', { name: 'Create' }).click()
+  await page.getByText('Browser test project').click()
+
+  // an entry of today, renamed, with text and a date stamp
+  await page.getByRole('button', { name: '＋ New entry for today' }).click()
+  const title = page.locator('input.sheet-title')
+  await expect(title).toHaveValue(/^Experiment of /)
+  await expect(page.locator('.sheet-day')).toContainText(String(new Date().getFullYear()))
+  await title.fill('E2E esterification')
+  const editor = page.locator('.sheet-section .tiptap').first()
+  await editor.click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.type('Refluxed in methanol for 4 h.')
+  await page.getByRole('button', { name: '📅 Date' }).first().click()
+  await expect(page.locator('.date-stamp')).toHaveCount(1)
+  await page.keyboard.press('Control+s')
+  await expect(page.locator('.badge.saved')).toContainText('Saved', { timeout: 20_000 })
+
+  // the history keeps the rename, from -> to
+  await page.getByRole('button', { name: /^history \(v/ }).click()
+  await expect(page.locator('.drawer')).toContainText('renamed the entry')
+  await expect(page.locator('.drawer .change .new').first()).toContainText('E2E esterification')
+  await page.getByTitle('Close').click()
+
+  // a sample and its spectrum, opening with Xpectra's look
+  await page.getByRole('button', { name: '＋ Add sample' }).click()
+  await page.getByPlaceholder('Crude product, fraction 3…').fill('crude product')
+  await page.getByRole('button', { name: 'Add sample', exact: true }).click()
+  await page.getByRole('link', { name: 'E2-001-1' }).click()
+  await page.locator('input[type=file][multiple]').first().setInputFiles({ name: 'crude_uvvis.csv', mimeType: 'text/csv', buffer: spectrumCsv() })
+  await expect(page.locator('.program.app-xp')).toBeVisible()
+  await expect(page.locator('.program-name')).toContainText('Xpectra')
+  await expect(page.locator('.plot-card table')).toContainText('480.0')
+
+  // signing closes the page
+  await page.locator('.crumbs').getByRole('link', { name: 'E2-001' }).click()
+  await page.getByRole('button', { name: '✍ Sign and close the page' }).click()
+  await page.getByLabel('Your password').fill(PW)
+  await page.getByRole('button', { name: 'Sign', exact: true }).click()
+  await expect(page.locator('.lock-banner')).toContainText('Signed by')
+  await expect(title).toHaveAttribute('readonly', '')
+  await expect(page.locator('.archive-info .hash')).toHaveText(/^[0-9a-f]{64}$/)
+
+  // search finds it by a word of its text
+  await page.getByLabel('Search').fill('methanol')
+  await page.getByLabel('Search').press('Enter')
+  await expect(page.locator('.results')).toContainText('E2E esterification')
+})
+
+test('a reaction drawn in Kekulex gives the stoichiometry table', async ({ page }) => {
+  await login(page, 'ana')
+  await page.getByText('Browser test project').click()
+  await page.getByRole('button', { name: '＋ New entry for today' }).click()
+  await expect(page.locator('input.sheet-title')).toHaveValue(/^Experiment of /)
+  const frame = page.frameLocator('.kekulex iframe')
+  await expect(frame.locator('#formulaText')).toBeVisible({ timeout: 30_000 })
+  // draw through Kekulex's own functions, after a first touch of the editor (not on the canvas: a click there with the
+  // bond tool draws a bond)
+  await frame.locator('#tools').click({ position: { x: 5, y: 5 } })
+  await page.locator('.kekulex iframe').evaluate(async (el: HTMLIFrameElement) => {
+    const k = (el.contentWindow as any).kekulex
+    await k.addSmiles('OC(=O)c1ccccc1')
+    const xs = [...k.doc.atoms.values()].map((a: any) => a.x), ys = [...k.doc.atoms.values()].map((a: any) => a.y)
+    const right = Math.max(...xs), cy = ys.reduce((s: number, y: number) => s + y, 0) / ys.length
+    k.doc.addArrow(right + 0.8, cy, right + 3, cy, 'forward')
+    await k.addSmiles('COC(=O)c1ccccc1')
+  })
+  await expect(page.locator('table.molecules tbody tr')).toHaveCount(2)
+  await expect(page.locator('table.stoich').first()).toContainText('C₇H₆O₂')
+  const mass = page.locator('table.stoich').first().locator('tr', { hasText: 'Sample Mass' }).locator('input').first()
+  await mass.fill('1.22 g')
+  await mass.press('Enter')
+  // calculated values show in grey inside the inputs (as placeholders) until something is typed over them
+  await expect(page.locator('table.stoich').first().locator('tr', { hasText: 'Reactant Moles' }).locator('input').first()).toHaveAttribute('placeholder', '9.99 mmol')
+  await expect(page.locator('table.stoich').nth(1).locator('tr', { hasText: 'Expected Mass' })).toContainText('1.36 g')
+})
+
+test('a comment reaches the author through the bell', async ({ page, browser }) => {
+  await login(page, 'ana')
+  await page.getByText('Browser test project').click()
+  await page.getByRole('button', { name: 'Members' }).click()
+  await page.locator('select').filter({ hasText: 'Choose…' }).selectOption({ label: 'Bruno Costa (bruno)' })
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(page.locator('table.list')).toContainText('Bruno Costa')
+  const entryUrl = await page.getByRole('button', { name: 'Notebook (2)' }).click().then(async () => {
+    await page.getByText('E2E esterification').click()
+    return page.url()
+  })
+
+  const other = await browser.newContext()
+  const bruno = await other.newPage()
+  await login(bruno, 'bruno')
+  await bruno.goto(entryUrl)
+  await bruno.getByPlaceholder(/A remark or question/).fill('Which column did you use?')
+  await bruno.getByRole('button', { name: 'Comment', exact: true }).click()
+  await expect(bruno.locator('.comments')).toContainText('Which column did you use?')
+  await other.close()
+
+  await page.reload()
+  await expect(page.locator('.bell-count')).toHaveText('1')
+  await page.getByTitle('Notifications').click()
+  await expect(page.locator('.bell-menu')).toContainText('Bruno Costa commented on E2-001')
+})

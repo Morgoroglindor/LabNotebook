@@ -1,10 +1,12 @@
 import type { Editor, JSONContent } from '@tiptap/react'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, ApiError, canWrite, formatSize, formulaText, longDay, timeOf, type AuditEvent, type Dataset, type Experiment,
   type Molecule, type Project, type Sample } from '../api'
 import { useAuth } from '../auth'
+import { ArchiveInfo, AskWitness, Comments, Connections, SaveTemplate } from '../components/EntrySide'
 import HistoryPanel, { eventLine } from '../components/HistoryPanel'
+import { renderScheme } from '../scheme'
 import KekulexFrame from '../components/KekulexFrame'
 import RichText from '../components/RichText'
 import StoichTable from '../components/StoichTable'
@@ -29,6 +31,8 @@ function embeddedIds(doc: any, type: string) {
 export default function ExperimentPage() {
   const { id } = useParams()
   const { user } = useAuth()
+  const navigate = useNavigate()
+  const [repeating, setRepeating] = useState(false)
   const [exp, setExp] = useState<Experiment | null>(null)
   const [project, setProject] = useState<Project | null>(null)
   const [datasets, setDatasets] = useState<Dataset[]>([])
@@ -100,6 +104,8 @@ export default function ExperimentPage() {
   }, [flush])
 
   useTitle(exp && `${exp.code} ${exp.title}`)
+  const molKey = (ms: { inchikey: string; role: string | null }[] = []) => ms.map(m => `${m.inchikey}:${m.role}`).sort().join(' ')
+  const storeMolecules = (mols: Molecule[]) => mols.map(m => ({ inchikey: m.inchikey, smiles: m.smiles, formula: m.formula, role: m.role }))
   const outline = useMemo(() => (editor ? outlineOf(editor) : []), [editor, body])   // eslint-disable-line react-hooks/exhaustive-deps
   const inText = useMemo(() => embeddedIds(body, 'fileEmbed'), [body])
 
@@ -161,9 +167,12 @@ export default function ExperimentPage() {
               onChange={e => { setExp({ ...exp, title: e.target.value }); change({ title: e.target.value }) }} />
             <div className="meta-line">
               <span>by <b>{exp.created_by.name}</b>, started {timeOf(exp.created_at)}</span><span>·</span>
+              {exp.repeat_of_code && <><span>repeats <Link to={`/e/${exp.repeat_of}`} className="code">{exp.repeat_of_code}</Link></span><span>·</span></>}
               <span>last change {new Date(exp.updated_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span><span>·</span>
               <button className="link" onClick={() => setShowHistory(true)}>history (v{exp.version})</button>
               <span className="spacer" />
+              {canWrite(project.my_role) && <button className="small" disabled={repeating} title="A new entry of today with this drawing, amounts and plan (without its dates, files and data)"
+                onClick={async () => { setRepeating(true); await flush(); const n = await api.post<Experiment>(`experiments/${exp.id}/repeat/`, {}); navigate(`/e/${n.id}`) }}>↻ Repeat</button>}
               <Link className="button small" to={`/e/${exp.id}/procedure`} title="Write up the final procedure of this synthesis and export it (Word, PDF, text)">📄 Final procedure</Link>
             </div>
             {exp.locked && (
@@ -184,9 +193,14 @@ export default function ExperimentPage() {
             <div className="section-head"><h2 className="rule-title">Structures and reaction</h2>
               <span className="muted small">Kekulex · draw, paste SMILES / MOL, or look up a name from its ☰ menu</span></div>
             <KekulexFrame key={`k${editorKey}`} drawing={exp.drawing} readOnly={!write} height={420}
-              onMolecules={setMolecules} onChange={(sed, mols) => {
+              onMolecules={mols => {
                 setMolecules(mols)
-                change({ drawing: sed, smiles: mols.map(m => m.smiles).join('.'), inchikeys: mols.map(m => m.inchikey).filter(Boolean).join(' ') })
+                // entries drawn before roles were kept: store them quietly (no new version) so lineage finds them
+                if (write && mols.length && molKey(mols) !== molKey(exp.molecules)) change({ molecules: storeMolecules(mols) })
+              }} onChange={(sed, mols) => {
+                setMolecules(mols)
+                change({ drawing: sed, smiles: mols.map(m => m.smiles).join('.'), inchikeys: mols.map(m => m.inchikey).filter(Boolean).join(' '),
+                  molecules: storeMolecules(mols) })
               }} />
             {molecules.length > 0 && (
               <table className="list compact molecules">
@@ -210,7 +224,8 @@ export default function ExperimentPage() {
 
           <section className="sheet-section">
             <div className="section-head"><h2 className="rule-title">Notebook</h2>
-              <span className="muted small">{write ? 'saved automatically · Ctrl+S saves now · paste or drop files into the text' : ''}</span></div>
+              <span className="muted small">{write ? 'saved automatically · Ctrl+S saves now · paste or drop files · codes like BT-001 are links (Ctrl+click) · ' : ''}
+                <SaveTemplate projectId={project.id} body={body} /></span></div>
             <RichText key={`t${editorKey}`} value={exp.body} editable={write} experimentId={exp.id} datasets={datasets}
               author={user?.name || ''} onEditor={setEditor} minHeight={320}
               onChange={(b: JSONContent) => { setBody(b); change({ body: b }) }} />
@@ -267,7 +282,10 @@ export default function ExperimentPage() {
               </ul>
             </div>
           )}
-          <Signatures exp={exp} me={user?.id} canAct={project.my_role !== null} onDone={e => { setExp(prev => prev && { ...prev, ...e }); loadSide() }} flush={flush} />
+          <Signatures exp={exp} me={user?.id} canAct={project.my_role !== null} onDone={e => { setExp(prev => prev && { ...prev, ...e }); loadSide() }} flush={flush}
+            extra={<>{exp.locked && !exp.witnessed_by && exp.created_by.id === user?.id && <AskWitness exp={exp} projectId={project.id} />}<ArchiveInfo exp={exp} /></>} />
+          <Comments experimentId={exp.id} canComment={project.my_role !== null} me={user?.id} />
+          <Connections experimentId={exp.id} refreshKey={historyKey} />
           {exp.attachments.length > 0 && (
             <div className="card side-card">
               <h3 className="rule-title">Files of this entry</h3>
@@ -294,7 +312,8 @@ export default function ExperimentPage() {
           </div>
         </aside>
       </div>
-      {showHistory && <HistoryPanel experimentId={exp.id} refreshKey={historyKey} onClose={() => setShowHistory(false)} />}
+      {showHistory && <HistoryPanel experimentId={exp.id} refreshKey={historyKey} onClose={() => setShowHistory(false)}
+        onRestored={exp.locked || !canWrite(project.my_role) ? undefined : () => { setShowHistory(false); load() }} />}
     </div>
   )
 }
@@ -309,7 +328,7 @@ function SaveBadge({ state, version, error, onRetry, onReload, locked }: { state
   return <span className={`badge ${state}`}>{text}</span>
 }
 
-function Signatures({ exp, me, canAct, onDone, flush }: { exp: Experiment; me?: number; canAct: boolean; onDone: (e: Experiment) => void; flush: () => Promise<void> }) {
+function Signatures({ exp, me, canAct, onDone, flush, extra }: { exp: Experiment; me?: number; canAct: boolean; onDone: (e: Experiment) => void; flush: () => Promise<void>; extra?: React.ReactNode }) {
   const [mode, setMode] = useState<'sign' | 'witness' | null>(null)
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -319,7 +338,9 @@ function Signatures({ exp, me, canAct, onDone, flush }: { exp: Experiment; me?: 
     setError('')
     try {
       await flush()
-      onDone(await api.post<Experiment>(`experiments/${exp.id}/${mode}/`, { password }))
+      // the archive made at signing holds a picture of the reaction, drawn by Kekulex
+      const scheme = mode === 'sign' && exp.drawing ? (await renderScheme(exp.drawing)).png : null
+      onDone(await api.post<Experiment>(`experiments/${exp.id}/${mode}/`, { password, scheme }))
       setMode(null); setPassword('')
     } catch (err) { setError((err as Error).message) }
   }
@@ -332,6 +353,7 @@ function Signatures({ exp, me, canAct, onDone, flush }: { exp: Experiment; me?: 
       </div>
       {!mode && !exp.locked && author && <button className="primary small" style={{ marginTop: '.5rem' }} onClick={() => setMode('sign')}>✍ Sign and close the page</button>}
       {!mode && exp.locked && !exp.witnessed_by && !author && canAct && <button className="small" style={{ marginTop: '.5rem' }} onClick={() => setMode('witness')}>👁 Witness this entry</button>}
+      {extra}
       {mode && (
         <form onSubmit={submit} className="sign-form">
           <p className="small" style={{ margin: '.4rem 0' }}>{mode === 'sign'

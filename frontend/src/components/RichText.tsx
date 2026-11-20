@@ -5,6 +5,8 @@ import { EditorContent, useEditor, type Editor, type JSONContent } from '@tiptap
 import StarterKit from '@tiptap/starter-kit'
 import { useEffect, useRef, useState } from 'react'
 import { api, type Dataset } from '../api'
+import { useNavigate } from 'react-router-dom'
+import { CodeLinks } from '../editor/codeLinks'
 import { DatasetEmbed, DateStamp, FileEmbed } from '../editor/nodes'
 
 interface Props {
@@ -43,6 +45,8 @@ export default function RichText({ value, onChange, editable = true, experimentI
   const [busy, setBusy] = useState('')
   const [pickData, setPickData] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
+  const photoInput = useRef<HTMLInputElement>(null)
+  const navigate = useNavigate()
   const expRef = useRef(experimentId)
   expRef.current = experimentId
 
@@ -59,7 +63,8 @@ export default function RichText({ value, onChange, editable = true, experimentI
   }
 
   const editor = useEditor({
-    extensions: [StarterKit, Subscript, Superscript, TableKit.configure({ table: { resizable: true } }), FileEmbed, DatasetEmbed, DateStamp],
+    extensions: [StarterKit, Subscript, Superscript, TableKit.configure({ table: { resizable: true } }), FileEmbed, DatasetEmbed, DateStamp,
+      CodeLinks.configure({ navigate })],
     content: isEmptyDoc(value) ? '' : (value as JSONContent),
     editable,
     // Only changes made by someone working in the editor count: the editor tidying a document it just opened
@@ -120,12 +125,17 @@ export default function RichText({ value, onChange, editable = true, experimentI
           </>}
           {b('📅 Date', "Insert today's date: where the work of a new day starts", false, stamp)}
           {experimentId && b('📎 File', 'Place a file in the text (images show in the page). You can also paste or drop files.', false, () => fileInput.current?.click())}
+          {experimentId && b('📷 Photo', 'Take a photo (on a phone or tablet the camera opens) and place it in the text', false, () => photoInput.current?.click())}
           {b('📈 Data', 'Place an instrument file of this entry\'s samples in the text', pickData, () => setPickData(v => !v), !datasets.length)}
           <span className="sep" />
           {b('↶', 'Undo (Ctrl+Z)', false, () => c().undo().run())}
           {b('↷', 'Redo (Ctrl+Y)', false, () => c().redo().run())}
           {busy && <span className="muted small" style={{ alignSelf: 'center', marginLeft: '.5rem' }}>{busy}</span>}
           <input ref={fileInput} type="file" multiple hidden onChange={e => { const f = [...(e.target.files || [])]; e.target.value = ''; insertUploads(editor, f) }} />
+          <input ref={photoInput} type="file" accept="image/*" capture="environment" hidden onChange={e => {
+            const f = [...(e.target.files || [])].map(x => (/^image\.(jpe?g|png)$/i.test(x.name) ? new File([x], `photo_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.${x.name.split('.').pop()}`, { type: x.type }) : x))
+            e.target.value = ''; insertUploads(editor, f)
+          }} />
         </div>
       )}
       {editable && pickData && (

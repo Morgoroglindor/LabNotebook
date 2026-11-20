@@ -1,5 +1,9 @@
-import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { useState } from 'react'
+import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from './auth'
+import Bell from './components/Bell'
+import ComparePage from './pages/ComparePage'
+import SearchPage from './pages/SearchPage'
 import ExperimentPage from './pages/ExperimentPage'
 import LoginPage from './pages/LoginPage'
 import ProcedurePage from './pages/ProcedurePage'
@@ -26,7 +30,9 @@ export default function App() {
       {user && (
         <header className="topbar">
           <Link to="/" className="brand"><img src="/icon.svg" alt="" className="logo-img" />Lab notebook</Link>
+          <SearchBox />
           <span className="spacer" />
+          <Bell />
           {user.is_staff && <a href="/admin/" className="button ghost small" title="Accounts, and fixing records by hand">Admin</a>}
           <ThemeButton />
           <span className="user"><span className="avatar">{initials}</span>{user.name}</span>
@@ -41,9 +47,22 @@ export default function App() {
           <Route path="/e/:id" element={<ExperimentPage />} />
           <Route path="/e/:id/procedure" element={<ProcedurePage />} />
           <Route path="/s/:id" element={<SamplePage />} />
+          <Route path="/compare" element={<ComparePage />} />
+          <Route path="/search" element={<SearchPage />} />
           <Route path="*" element={<div className="center">Page not found. <Link to="/">Projects</Link></div>} />
         </Routes>
       </main>
     </div>
+  )
+}
+
+function SearchBox() {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const [q, setQ] = useState(location.pathname === '/search' ? new URLSearchParams(location.search).get('q') || '' : '')
+  return (
+    <form className="topsearch" onSubmit={e => { e.preventDefault(); if (q.trim()) navigate(`/search?q=${encodeURIComponent(q.trim())}`) }}>
+      <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search entries, samples, data…  (purity>95, lmax:480)" aria-label="Search" />
+    </form>
   )
 }

@@ -117,6 +117,9 @@ if os.environ.get('S3_BUCKET'):
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 MAX_UPLOAD_MB = int(os.environ.get('MAX_UPLOAD_MB', '500'))
+# Files larger than this are read in the background (the upload returns at once); smaller ones while it waits.
+BACKGROUND_READ_MB = float(os.environ.get('BACKGROUND_READ_MB', '25'))
+READ_IN_BACKGROUND = env_bool('READ_IN_BACKGROUND', True)
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 

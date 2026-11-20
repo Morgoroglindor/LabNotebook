@@ -78,13 +78,17 @@ class ExperimentListSerializer(serializers.ModelSerializer):
     locked = serializers.BooleanField(read_only=True)
     sample_count = serializers.IntegerField(read_only=True, default=0)
     attachment_count = serializers.IntegerField(read_only=True, default=0)
+    repeat_of_code = serializers.SerializerMethodField()
 
     class Meta:
         model = Experiment
         fields = ['id', 'code', 'project', 'number', 'title', 'status', 'version', 'created_by', 'created_at',
                   'updated_at', 'signed_by', 'signed_at', 'witnessed_by', 'witnessed_at', 'locked', 'sample_count',
-                  'attachment_count']
-        read_only_fields = ['signed_at', 'witnessed_at']
+                  'attachment_count', 'repeat_of', 'repeat_of_code']
+        read_only_fields = ['signed_at', 'witnessed_at', 'repeat_of']
+
+    def get_repeat_of_code(self, e):
+        return e.repeat_of.code if e.repeat_of_id else None
 
 
 class AttachmentSerializer(serializers.ModelSerializer):
@@ -117,9 +121,9 @@ class ExperimentSerializer(ExperimentListSerializer):
 
     class Meta(ExperimentListSerializer.Meta):
         fields = ExperimentListSerializer.Meta.fields + ['project_code', 'body', 'drawing', 'smiles', 'inchikeys', 'stoich',
-                                                         'procedure',
+                                                         'procedure', 'molecules', 'archive_sha256',
                                                          'samples', 'attachments', 'addenda', 'base_version']
-        read_only_fields = ['number', 'version', 'created_at', 'updated_at', 'signed_at', 'witnessed_at']
+        read_only_fields = ['number', 'version', 'created_at', 'updated_at', 'signed_at', 'witnessed_at', 'archive_sha256']
 
     def get_samples(self, exp):
         qs = exp.samples.select_related('project', 'experiment__project').annotate(dataset_count=Count('datasets'))

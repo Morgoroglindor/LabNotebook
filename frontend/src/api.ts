@@ -15,7 +15,7 @@ export interface ExperimentListItem {
   id: number; code: string; project: number; number: number; title: string; status: 'draft' | 'ongoing' | 'done'
   version: number; created_by: User; created_at: string; updated_at: string
   signed_by: User | null; signed_at: string | null; witnessed_by: User | null; witnessed_at: string | null; locked: boolean
-  sample_count: number; attachment_count: number
+  sample_count: number; attachment_count: number; repeat_of: number | null; repeat_of_code: string | null
 }
 export interface Attachment { id: number; experiment: number; original_name: string; content_type: string; size: number
   sha256: string; is_image: boolean; uploaded_by: User; uploaded_at: string }
@@ -30,6 +30,7 @@ export interface Experiment extends ExperimentListItem {
   project_code: string; body: Record<string, unknown>; drawing: Record<string, unknown> | null
   smiles: string; inchikeys: string; stoich: Record<string, Record<string, number | boolean>>; samples: Sample[]
   attachments: Attachment[]; addenda: Addendum[]; procedure: Record<string, any>
+  molecules: { inchikey: string; smiles: string; formula: string; role: string | null }[]; archive_sha256: string
 }
 export interface VersionItem { version: number; title: string; saved_at: string; saved_by: User | null; changes: string[] }
 export interface Plot {
@@ -39,7 +40,7 @@ export interface Plot {
 }
 export interface Dataset {
   id: number; sample: number; sample_code: string; original_name: string; size: number; sha256: string
-  technique: string; technique_label: string; reader: string; status: 'parsed' | 'failed' | 'stored'; error: string
+  technique: string; technique_label: string; reader: string; status: 'parsed' | 'failed' | 'stored' | 'reading'; error: string
   summary: Record<string, any>; notes: string; uploaded_by: User; uploaded_at: string
   preview?: { plots?: Plot[] }
 }
@@ -134,3 +135,14 @@ export function plainText(doc: any): string {
   walk(doc)
   return lines.filter((l, i) => l.trim() || (i > 0 && lines[i - 1].trim())).join('\n')
 }
+
+export interface EntryRef { id: number; code: string; title: string; created_at: string; status: string; locked: boolean; author: string }
+export interface Related {
+  repeat_of: EntryRef | null; repeats: EntryRef[]
+  links_out: { code: string; entry: EntryRef | null; sample: { id: number; code: string; name: string } | null }[]
+  links_in: EntryRef[]
+  compounds: { inchikey: string; formula: string; role: string | null; made_in: EntryRef[]; used_in: EntryRef[]; samples: { id: number; code: string; name: string }[] }[]
+}
+export interface Template { id: number; name: string; description: string; project: number | null; body: Record<string, any>; created_by: User; created_at: string; archived: boolean }
+export interface Comment { id: number; body: string; created_at: string; author: User; resolved_at: string | null; resolved_by: User | null }
+export interface Notice { id: number; kind: string; text: string; created_at: string; read: boolean; experiment: number | null; actor: User | null }

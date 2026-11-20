@@ -962,8 +962,12 @@ if (window.parent !== window) {
     }, 400);
   };
 
+  // Only changes made by someone working in the drawing are reported (and so saved): nothing Kekulex does on its own
+  // when a page opens, and nothing before the first click, touch or key press inside it.
+  let touched = false;
+  for (const ev of ['pointerdown', 'keydown', 'touchstart']) window.addEventListener(ev, () => { touched = true; }, true);
   const edited0 = edited;                                  // every change of the drawing goes through edited()
-  edited = function () { edited0(); if (!loading) report(); };
+  edited = function () { edited0(); if (!loading && touched) report(); };
 
   window.addEventListener('message', e => {
     if (e.origin !== location.origin || e.data?.target !== 'kekulex') return;

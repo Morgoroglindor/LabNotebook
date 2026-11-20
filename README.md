@@ -32,6 +32,20 @@ the lab's own programs:
   steps of the Procedure section without crossed-out text, the yield, HPLC / MS / UV-vis from the samples' files),
   edited on the page and saved with the entry. Exported as **Word (.docx)**, **PDF** (print) or **text**; each export
   is recorded in the history.
+- **Repeat** an entry (↻): a new page of today with the same drawing, amounts and plan, linked to the original.
+  **Codes written in the text** (BT-001, BT-001-1, BT-S002) are links (Ctrl+click). The **Connections** card shows
+  repeats, links in and out, and where each drawn compound was made or used elsewhere (by InChIKey).
+- **Compare data**: tick files on a sample page or in the project's Data tab → chromatograms overlaid at one wavelength
+  (raw / normalized / stacked, main peaks side by side) or spectra overlaid.
+- **Templates** of the lab or of a project ("from a template…" next to New entry; "save as template" on an entry).
+- **Search** (top bar) over entries, samples, files and results: `purity>95`, `rt:21.1`, `lmax:480`, `em:594`.
+- **Comments** on entries, **@mentions**, **requests to witness**, and a 🔔 for them.
+- **Signed archive**: signing makes a zip of the page (HTML + JSON), its scheme, files and raw data with a SHA-256
+  manifest; the zip's SHA-256 is shown on the page. **Bring back** any older version from the history (it becomes the
+  next version; nothing is erased).
+- Large uploads (over 25 MB, `BACKGROUND_READ_MB`) are read in the background; `manage.py read_pending` finishes
+  any a restart interrupted (the Docker image runs it at start).
+- 📷 **Photo** in the editor: on a phone or tablet the camera opens.
 - Project owners **rename** a project and edit its description in place (the code stays: it is in every entry code).
 - **Signing**: the author signs a finished entry with their password, which closes the page (no more edits); another
   member can witness it, also with their password. Later notes go in dated, signed **addenda** below the page.
@@ -101,6 +115,8 @@ Open http://localhost:5173. Locally the database is `backend/db.sqlite3` and upl
 Tests: `cd backend` then `.venv\Scripts\python -m pytest`. Set `NB_SAMPLES` to a folder of real instrument files
 (searched recursively for `NeoBn_2.lcd`, an `.FBSW`, a `.BSK` …) to also run the real-file tests.
 Type check of the browser app: `npm --prefix frontend run build`.
+Browser tests (in the installed Microsoft Edge, against a throwaway database and new random test passwords each run):
+`cd frontend` then `npx playwright test`.
 
 ## When a reader or Kekulex changes
 

@@ -154,7 +154,7 @@ def test_sign_locks_the_entry_then_witness_and_addenda(project, ana, bruno):
     got = c.get(f'{url}/').data
     assert got['title'] == 'To sign' and len(got['addenda']) == 1 and got['addenda'][0]['author']['username'] == 'ana'
     actions = [x['action'] for x in c.get(f'{url}/history/').data]
-    assert actions[:3] == ['addendum added', 'witnessed', 'signed']
+    assert actions[:4] == ['addendum added', 'witnessed', 'archive made', 'signed']
 
 
 def test_attachment_in_the_text_is_traced(project, ana):
@@ -325,3 +325,143 @@ def test_procedure_is_versioned_and_exports_to_word(project, ana):
     assert 'wrong amount' not in xml                          # crossed-out text stays in the notebook only
     assert xml.count('w:vertAlign w:val="subscript"') >= 4    # H2SO4 and C9H9NO4
     assert c.get(f'/api/experiments/{e["id"]}/history/').data[0]['action'] == 'procedure exported'
+
+
+def _text(t):
+    return {'type': 'doc', 'content': [{'type': 'paragraph', 'content': [{'type': 'text', 'text': t}]}]}
+
+
+def test_repeat_copies_the_plan_and_links_back(project, ana):
+    c = client_for(ana)
+    e = c.post('/api/experiments/', {'project': project.id, 'title': 'Esterification'}, format='json').data
+    body = {'type': 'doc', 'content': [
+        {'type': 'dateStamp', 'attrs': {'date': '2026-11-18T10:00:00Z', 'author': 'Ana'}},
+        {'type': 'paragraph', 'content': [{'type': 'text', 'text': 'Reflux 4 h'}, {'type': 'text', 'text': ' 2 h', 'marks': [{'type': 'strike'}]}]},
+        {'type': 'fileEmbed', 'attrs': {'id': 99, 'name': 'tlc.png'}}]}
+    mols = [{'inchikey': 'ACID-KEY', 'smiles': 'OC=O', 'formula': 'CH2O2', 'role': 'reactant'},
+            {'inchikey': 'ESTER-KEY', 'smiles': 'COC=O', 'formula': 'C2H4O2', 'role': 'product'}]
+    c.patch(f'/api/experiments/{e["id"]}/', {'body': body, 'molecules': mols, 'inchikeys': 'ACID-KEY ESTER-KEY',
+            'stoich': {'ACID-KEY': {'mass': 0.25}}, 'base_version': 1}, format='json')
+    r = c.post(f'/api/experiments/{e["id"]}/repeat/', {}, format='json')
+    assert r.status_code == 201
+    new = r.data
+    assert new['title'] == 'Repeat of Esterification' and new['repeat_of'] == e['id'] and new['stoich'] == {'ACID-KEY': {'mass': 0.25}}
+    kinds = [n['type'] for n in new['body']['content']]
+    assert kinds == ['paragraph', 'paragraph']                                  # no date stamp, no file of the first run
+    assert new['body']['content'][1]['content'] == [{'type': 'text', 'text': 'Reflux 4 h'}]    # crossed-out text dropped
+    rel = c.get(f'/api/experiments/{e["id"]}/related/').data
+    assert [x['code'] for x in rel['repeats']] == [new['code']]
+    assert [x['code'] for x in rel['links_in']] == [new['code']]              # the repeat's text names AB-001: a link
+
+
+def test_codes_in_text_link_and_resolve(project, ana):
+    c = client_for(ana)
+    e1 = c.post('/api/experiments/', {'project': project.id, 'title': 'First'}, format='json').data
+    s = c.post('/api/samples/', {'project': project.id, 'experiment': e1['id'], 'name': 'crude'}, format='json').data
+    e2 = c.post('/api/experiments/', {'project': project.id, 'title': 'Second'}, format='json').data
+    c.patch(f'/api/experiments/{e2["id"]}/', {'body': _text('Started from AB-001-1 (made in AB-001); not XAB-001, nor AB-0019.'),
+                                              'base_version': 1}, format='json')
+    rel = c.get(f'/api/experiments/{e2["id"]}/related/').data
+    assert sorted(link['code'] for link in rel['links_out']) == ['AB-001', 'AB-001-1']
+    assert c.get('/api/resolve/?code=AB-001-1').data == {'kind': 'sample', 'id': s['id'], 'code': 'AB-001-1', 'title': 'crude'}
+    assert c.get('/api/resolve/?code=AB-007').status_code == 404
+
+
+def test_lineage_where_a_compound_was_made_and_used(project, ana):
+    c = client_for(ana)
+    make = c.post('/api/experiments/', {'project': project.id, 'title': 'Make the ester'}, format='json').data
+    use = c.post('/api/experiments/', {'project': project.id, 'title': 'Use the ester'}, format='json').data
+    c.patch(f'/api/experiments/{make["id"]}/', {'molecules': [{'inchikey': 'ESTER-KEY', 'formula': 'C2H4O2', 'role': 'product'}],
+                                                'inchikeys': 'ESTER-KEY', 'base_version': 1}, format='json')
+    c.patch(f'/api/experiments/{use["id"]}/', {'molecules': [{'inchikey': 'ESTER-KEY', 'formula': 'C2H4O2', 'role': 'reactant'}],
+                                               'inchikeys': 'ESTER-KEY', 'base_version': 1}, format='json')
+    comp = c.get(f'/api/experiments/{use["id"]}/related/').data['compounds'][0]
+    assert comp['role'] == 'reactant' and [x['code'] for x in comp['made_in']] == ['AB-001'] and comp['used_in'] == []
+
+
+def test_templates_start_new_entries(project, ana, bruno):
+    c = client_for(ana)
+    t = c.post('/api/templates/', {'name': 'HPLC purity check', 'project': project.id, 'body': _text('Column: C18; gradient 5-95 % B')}, format='json').data
+    lab = c.post('/api/templates/', {'name': 'Recrystallisation', 'body': _text('Solvent:')}, format='json').data
+    assert {x['name'] for x in c.get(f'/api/templates/?project={project.id}').data} == {'HPLC purity check', 'Recrystallisation'}
+    e = c.post('/api/experiments/', {'project': project.id, 'template': t['id']}, format='json').data
+    assert e['body'] == _text('Column: C18; gradient 5-95 % B')
+    assert [x['name'] for x in client_for(bruno).get('/api/templates/').data] == ['Recrystallisation']   # lab-wide only
+    assert lab['project'] is None
+
+
+def test_comments_and_notifications(project, ana, bruno):
+    a, b = client_for(ana), client_for(bruno)
+    a.post(f'/api/projects/{project.id}/members/', {'username': 'bruno', 'role': 'member'}, format='json')
+    e = a.post('/api/experiments/', {'project': project.id, 'title': 'Check me'}, format='json').data
+    r = b.post(f'/api/experiments/{e["id"]}/comments/', {'body': 'Which column did you use?'}, format='json')
+    assert r.status_code == 201
+    n = a.get('/api/notifications/').data
+    assert n['unread'] == 1 and 'Which column' in n['items'][0]['text'] and n['items'][0]['experiment'] == e['id']
+    a.post(f'/api/experiments/{e["id"]}/comments/', {'resolve': r.data['id']}, format='json')
+    assert a.get(f'/api/experiments/{e["id"]}/comments/').data[0]['resolved_by']['username'] == 'ana'
+    a.post('/api/notifications/read/', {}, format='json')
+    assert a.get('/api/notifications/').data['unread'] == 0
+    a.post(f'/api/experiments/{e["id"]}/sign/', {'password': 'a-long-password-1'}, format='json')
+    assert a.post(f'/api/experiments/{e["id"]}/request_witness/', {'username': 'bruno'}, format='json').status_code == 204
+    assert b.get('/api/notifications/').data['items'][0]['kind'] == 'witness'
+
+
+def test_search_words_and_results(project, ana):
+    c = client_for(ana)
+    e = c.post('/api/experiments/', {'project': project.id, 'title': 'Betanin extraction'}, format='json').data
+    c.patch(f'/api/experiments/{e["id"]}/', {'body': _text('Beetroot juice filtered through Celite.'), 'base_version': 1}, format='json')
+    s = c.post('/api/samples/', {'project': project.id, 'experiment': e['id'], 'name': 'juice'}, format='json').data
+    upload(c, s['id'], spectrum_csv())
+    upload(c, s['id'], lc_csv(), 'lc')
+    r = c.get('/api/search/?q=celite').data
+    assert [x['code'] for x in r['entries']] == ['AB-001'] and 'Celite' in r['entries'][0]['snippet']
+    assert [x['name'] for x in c.get('/api/search/?q=lmax:480').data['data']] == ['betanin_pH7.csv']
+    assert c.get('/api/search/?q=lmax:400').data['data'] == []
+    assert [x['name'] for x in c.get('/api/search/?q=purity>50').data['data']] == ['run1.csv']
+    assert c.get('/api/search/?q=purity>90').data['data'] == []
+
+
+def test_signing_makes_a_checkable_archive(project, ana):
+    import hashlib
+    import zipfile
+    c = client_for(ana)
+    e = c.post('/api/experiments/', {'project': project.id, 'title': 'Archive me'}, format='json').data
+    s = c.post('/api/samples/', {'project': project.id, 'experiment': e['id'], 'name': 'x'}, format='json').data
+    d = upload(c, s['id'], spectrum_csv())
+    r = c.post(f'/api/experiments/{e["id"]}/sign/', {'password': 'a-long-password-1'}, format='json')
+    digest = r.data['archive_sha256']
+    raw = b''.join(c.get(f'/api/experiments/{e["id"]}/archive/').streaming_content)
+    assert hashlib.sha256(raw).hexdigest() == digest
+    z = zipfile.ZipFile(io.BytesIO(raw))
+    names = set(z.namelist())
+    assert {'entry.html', 'entry.json', 'MANIFEST.txt', f'files/data/AB-001-1/{d["id"]}-betanin_pH7.csv'} <= names
+    manifest = z.read('MANIFEST.txt').decode()
+    assert hashlib.sha256(z.read('entry.json')).hexdigest() in manifest and d['sha256'] in manifest
+    assert 'Archive me' in z.read('entry.html').decode()
+
+
+def test_large_upload_is_read_in_the_background(project, ana, settings, monkeypatch):
+    from notebook import reading
+    started = []
+    monkeypatch.setattr(reading, 'read_later', lambda pk: started.append(pk))
+    settings.BACKGROUND_READ_MB = 0                      # every file counts as large here
+    c = client_for(ana)
+    s = c.post('/api/samples/', {'project': project.id, 'name': 'x'}, format='json').data
+    d = upload(c, s['id'], spectrum_csv())
+    assert d['status'] == 'reading' and started == [d['id']]
+    reading.read_stored(d['id'])                         # what the thread does
+    assert c.get(f'/api/datasets/{d["id"]}/').data['status'] == 'parsed'
+
+
+def test_restore_brings_back_an_older_version_without_erasing(project, ana):
+    c = client_for(ana)
+    e = c.post('/api/experiments/', {'project': project.id, 'title': 'Draw'}, format='json').data
+    drawing = {'atoms': [[1, 0, 0, 'C']], 'bonds': []}
+    c.patch(f'/api/experiments/{e["id"]}/', {'drawing': drawing, 'base_version': 1}, format='json')          # v2
+    c.patch(f'/api/experiments/{e["id"]}/', {'drawing': {'atoms': [], 'bonds': []}, 'base_version': 2}, format='json')  # v3: emptied
+    r = c.post(f'/api/experiments/{e["id"]}/restore/', {'version': 2}, format='json')
+    assert r.status_code == 200 and r.data['drawing'] == drawing and r.data['version'] == 4
+    assert c.get(f'/api/experiments/{e["id"]}/versions/?version=3').data['drawing'] == {'atoms': [], 'bonds': []}   # still there
+    ev = c.get(f'/api/experiments/{e["id"]}/history/').data[0]
+    assert ev['action'] == 'restored' and ev['detail']['restored_from'] == 2 and ev['detail']['fields'] == ['drawing']

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, canWrite, formatDate, formatSize, type Dataset, type Project, type Sample } from '../api'
 import DatasetView, { programOf } from '../components/DatasetView'
 import { useTitle } from '../identity'
@@ -15,6 +15,8 @@ export default function SamplePage() {
   const [hint, setHint] = useState('auto')
   const [drag, setDrag] = useState(false)
   const input = useRef<HTMLInputElement>(null)
+  const navigate = useNavigate()
+  const [picked, setPicked] = useState<number[]>([])
   const selected = Number(params.get('d')) || datasets[0]?.id
 
   useTitle(sample && `${sample.code} ${sample.name}`)
@@ -26,6 +28,13 @@ export default function SamplePage() {
     }).catch(e => setError(e.message))
     loadDatasets()
   }, [id])
+
+  const reading = datasets.some(d => d.status === 'reading')
+  useEffect(() => {
+    if (!reading) return
+    const t = setInterval(loadDatasets, 3000)
+    return () => clearInterval(t)
+  }, [reading])                                            // eslint-disable-line react-hooks/exhaustive-deps
 
   if (error) return <div className="page"><p className="error">{error}</p></div>
   if (!sample || !project) return <div className="page muted">Loading…</div>
@@ -95,14 +104,19 @@ export default function SamplePage() {
             {uploads.length ? `Reading ${uploads.join(', ')}…` : <>Drop instrument files here — <b>LC viewer</b>: .lcd, .qgd, .cdf, mzML, Agilent .D / Waters .raw folders as .zip · <b>Xpectra</b>: .DSW, .BSW, .BSK, .FBSW, JASCO, JCAMP, SPC, OPUS, CSV…</>}
           </div>
         )}
+        {picked.length >= 2 && <div className="note" style={{ display: 'flex', gap: '.6rem', alignItems: 'center' }}>{picked.length} files picked
+          <button className="primary small" onClick={() => navigate(`/compare?ids=${picked.join(',')}`)}>Compare them</button>
+          <button className="ghost small" onClick={() => setPicked([])}>Clear</button></div>}
         {datasets.length === 0 ? <p className="muted" style={{ marginBottom: 0 }}>No data files yet.</p> : (
           <div className="files-strip">
             {datasets.map(d => {
               const prog = programOf(d)
               return (
                 <button key={d.id} className={`file-card ${d.id === selected ? 'active' : ''}`} onClick={() => setParams({ d: String(d.id) })} title={d.original_name}>
-                  <div className="name"><span className={`app-dot ${prog || 'none'}`} />{d.original_name}</div>
-                  <div className="line">{d.status === 'failed' ? 'not read' : d.technique_label} · {formatSize(d.size)} · {formatDate(d.uploaded_at)}</div>
+                  <div className="name"><input type="checkbox" title="Pick to compare" checked={picked.includes(d.id)} onClick={e => e.stopPropagation()}
+                    onChange={e => setPicked(p => (e.target.checked ? [...p, d.id] : p.filter(x => x !== d.id)))} style={{ marginRight: '.35rem' }} />
+                    <span className={`app-dot ${prog || 'none'}`} />{d.original_name}</div>
+                  <div className="line">{d.status === 'failed' ? 'not read' : d.status === 'reading' ? '⏳ being read…' : d.technique_label} · {formatSize(d.size)} · {formatDate(d.uploaded_at)}</div>
                   <div className="result">{headline(d)}</div>
                 </button>
               )

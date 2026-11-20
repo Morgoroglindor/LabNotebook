@@ -59,6 +59,7 @@ export default function DatasetView({ id, write, onChanged }: { id: number; writ
             </dl>
           </div>
         )}
+        {d.status === 'reading' && <p className="note">⏳ This file is large and is being read in the background; this page updates when it is done.</p>}
         {d.status === 'failed' && <p className="error">Could not be read: {d.error}. The file is stored unchanged; it can be downloaded, or read again when a reader supports it.</p>}
         {prog === 'lc' && <LCView key={version} ds={d} />}
         {prog === 'xp' && <XpectraView key={version} ds={d} />}
