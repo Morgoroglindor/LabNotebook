@@ -175,3 +175,34 @@ test('conditions, reaction table, label, keys, status, my week', async ({ page }
   await page.goto('/')
   await expect(page.locator('.week')).toContainText('Your week')
 })
+
+test('an administrator makes an account; the newcomer logs in on a phone and changes the password', async ({ page, browser }) => {
+  await login(page, 'ana')
+  await page.getByRole('link', { name: 'Accounts' }).click()
+  await page.getByLabel('User name').fill('dani')
+  await page.getByLabel('First name').fill('Dani')
+  await page.getByLabel('Last name').fill('Souza')
+  await page.getByLabel('Add to project').selectOption({ label: 'E2 · Browser test project' })
+  await page.getByLabel('Role').selectOption('viewer')
+  await page.getByRole('button', { name: 'Make the account' }).click()
+  const message = await page.locator('.handover-text').textContent()
+  const first = /First password: (\S+)/.exec(message!)![1]
+  await expect(page.locator('table.accounts')).toContainText('E2 (viewer)')
+
+  // Dani, on a phone
+  const phone = await browser.newContext({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true, baseURL: 'http://localhost:5174' })
+  const p = await phone.newPage()
+  await p.goto('/login')
+  await p.getByLabel('User name').fill('dani')
+  await p.getByLabel('Password').fill(first)
+  await p.getByRole('button', { name: 'Log in' }).click()
+  await expect(p.getByText('Browser test project')).toBeVisible()
+  expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)   // nothing wider than the phone
+  await p.locator('a.user').click()
+  await p.getByLabel('Current password', { exact: true }).fill(first)
+  await p.getByLabel('New password', { exact: true }).fill(`${PW}-dani`)
+  await p.getByLabel('New password again', { exact: true }).fill(`${PW}-dani`)
+  await p.getByRole('button', { name: 'Change password' }).click()
+  await expect(p.getByText('Password changed.')).toBeVisible()
+  await phone.close()
+})

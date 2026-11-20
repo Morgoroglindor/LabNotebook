@@ -30,7 +30,7 @@ export default function SummaryPage() {
       <div className="crumbs no-print"><Link to="/">Projects</Link> / <Link to={`/p/${project.id}`}>{project.code}</Link> /</div>
       <div className="page-head">
         <h1>{project.code} {project.name}: summary</h1>
-        <span className="no-print" style={{ display: 'flex', gap: '.4rem', alignItems: 'center' }}>
+        <span className="no-print" style={{ display: 'flex', gap: '.4rem', alignItems: 'center', flexWrap: 'wrap' }}>
           <input type="date" value={from} onChange={e => setParams({ from: e.target.value, to })} /> –
           <input type="date" value={to} onChange={e => setParams({ from, to: e.target.value })} />
           <button onClick={() => window.print()}>🖶 Print</button>

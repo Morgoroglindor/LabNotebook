@@ -553,3 +553,36 @@ def test_status_is_for_administrators(project, ana, bruno):
     ana.save()
     r = client_for(ana).get('/api/status/').data
     assert r['disk']['free'] > 0 and r['counts']['projects'] >= 1 and r['database']['size'] >= 0   # (the test database lives in memory)
+
+
+def test_administrators_make_accounts_and_reset_passwords(project, ana, bruno):
+    assert client_for(bruno).post('/api/accounts/', {'username': 'carla'}, format='json').status_code == 403
+    ana.is_staff = True
+    ana.save()
+    c = client_for(ana)
+    r = c.post('/api/accounts/', {'username': 'carla', 'first_name': 'Carla', 'last_name': 'Dias', 'email': 'c@lab.org',
+                                  'project': project.id, 'role': 'viewer'}, format='json')
+    assert r.status_code == 201 and r.data['projects'] == [{'id': project.id, 'code': project.code, 'role': 'viewer'}]
+    first = r.data['password']
+    assert len(first) == 14
+    carla = APIClient()
+    assert carla.post('/api/auth/login/', {'username': 'carla', 'password': first}, format='json').status_code == 200
+    assert c.post('/api/accounts/', {'username': 'Carla'}, format='json').status_code == 400          # taken
+    assert c.post('/api/accounts/', {'username': 'two words'}, format='json').status_code == 400
+    # she changes it; Django's rules apply
+    assert carla.post('/api/auth/password/', {'old_password': first, 'new_password': 'carla'}, format='json').status_code == 400
+    assert carla.post('/api/auth/password/', {'old_password': 'wrong', 'new_password': 'Tyrosine-betalain-42'}, format='json').status_code == 400
+    assert carla.post('/api/auth/password/', {'old_password': first, 'new_password': 'Tyrosine-betalain-42'}, format='json').status_code == 200
+    assert carla.get('/api/auth/me/').data['user']['username'] == 'carla'                              # still logged in
+    # forgotten: reset gives a new first password
+    uid = r.data['id']
+    again = c.post(f'/api/accounts/{uid}/reset_password/', {}, format='json').data['password']
+    assert APIClient().post('/api/auth/login/', {'username': 'carla', 'password': again}, format='json').status_code == 200
+    # she leaves: deactivated, can no longer log in; you cannot deactivate yourself
+    assert c.patch(f'/api/accounts/{uid}/', {'is_active': False}, format='json').data['is_active'] is False
+    assert APIClient().post('/api/auth/login/', {'username': 'carla', 'password': again}, format='json').status_code == 400
+    assert c.patch(f'/api/accounts/{ana.id}/', {'is_active': False}, format='json').status_code == 400
+    names = [a['username'] for a in c.get('/api/accounts/').data]
+    assert {'ana', 'bruno', 'carla'} <= set(names)
+    from notebook.models import AuditEvent
+    assert {'account created', 'password changed', 'password reset', 'account deactivated'} <= set(AuditEvent.objects.values_list('action', flat=True))

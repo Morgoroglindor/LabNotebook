@@ -6,6 +6,7 @@ import ComparePage from './pages/ComparePage'
 import SearchPage from './pages/SearchPage'
 import CalibrationPage from './pages/CalibrationPage'
 import KeysPage from './pages/KeysPage'
+import AccountsPage from './pages/AccountsPage'
 import LabelPage from './pages/LabelPage'
 import StatusPage from './pages/StatusPage'
 import SummaryPage from './pages/SummaryPage'
@@ -34,14 +35,15 @@ export default function App() {
     <div className="app">
       {user && (
         <header className="topbar">
-          <Link to="/" className="brand"><img src="/icon.svg" alt="" className="logo-img" />Lab notebook</Link>
+          <Link to="/" className="brand"><img src="/icon.svg" alt="" className="logo-img" /><span className="brand-name">Lab notebook</span></Link>
           <SearchBox />
           <span className="spacer" />
           <Bell />
-          {user.is_staff && <Link to="/status" className="button ghost small" title="Disk, database, backups; the admin site for accounts">Status</Link>}
+          {user.is_staff && <Link to="/accounts" className="button ghost small" title="Make accounts, reset passwords">Accounts</Link>}
+          {user.is_staff && <Link to="/status" className="button ghost small status-link" title="Disk, database, backups">Status</Link>}
           <ThemeButton />
-          <Link to="/keys" className="user" title="Your access keys for LC viewer, Xpectra and Kekulex"><span className="avatar">{initials}</span>{user.name}</Link>
-          <button className="small ghost" onClick={logout}>Log out</button>
+          <Link to="/keys" className="user" title="Your password, and access keys for LC viewer, Xpectra and Kekulex"><span className="avatar">{initials}</span><span className="user-name">{user.name}</span></Link>
+          <button className="small ghost" onClick={logout} title="Log out"><span className="logout-text">Log out</span><span className="logout-icon" aria-hidden>⏻</span></button>
         </header>
       )}
       <main>
@@ -59,6 +61,7 @@ export default function App() {
           <Route path="/calibrations/:id" element={<CalibrationPage />} />
           <Route path="/status" element={<StatusPage />} />
           <Route path="/keys" element={<KeysPage />} />
+          <Route path="/accounts" element={<AccountsPage />} />
           <Route path="*" element={<div className="center">Page not found. <Link to="/">Projects</Link></div>} />
         </Routes>
       </main>

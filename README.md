@@ -11,7 +11,7 @@ the lab's own programs:
 
 ## What it does (phase 1)
 
-- **Login** with accounts made by a lab administrator (`/admin/`). Projects have **owners**, **members** (read and write)
+- **Login** with accounts made by a lab administrator (Accounts page). Projects have **owners**, **members** (read and write)
   and **viewers** (read only).
 - **Projects → entries** laid out as **pages of a lab notebook**: "＋ New entry for today" opens a page dated today
   ("Experiment of 19 Nov 2026", page number, author) with the usual sections (Aim, Materials and methods, Procedure
@@ -101,6 +101,12 @@ the lab's own programs:
   peak, below 990 flagged), and "＋ library" names a peak (its time, UV spectrum and m/z) for the project; later runs
   get that peak named, using LC viewer's library matching.
 - **Status** (staff, top bar): disk space, database size, last backups, files that failed or are still being read.
+- **Accounts** (staff, top bar): make an account (optionally straight into a project as owner / member / viewer) with
+  a first password to hand over (a ready-to-send message: address, user name, password); "New password" when one is
+  forgotten; deactivate people who left (their entries and signatures stay); make or remove administrators. Everyone
+  changes their own password by clicking their name. All of it is in the audit trail. `/admin/` is still there.
+- **Phones and tablets**: every page fits a phone screen (wide tables scroll sideways); at the bench a phone opens a
+  sample from its label's QR code and adds photos (📷) to an entry.
 - **Automatic checks**: `.github/workflows/checks.yml` runs the backend tests, the type check / build and the browser
   tests on GitHub at every push.
 
@@ -205,7 +211,7 @@ powershell -ExecutionPolicy Bypass -File tools\lan\share.ps1
 It writes this PC's address into `.env` (`LAN_ADDRESS`), starts the stack, forwards ports 80/443 from that address to
 Debian (where Docker runs), adds a firewall rule "Lab notebook (LAN test)" for the local network only, and keeps Debian
 running. It prints the address to send, e.g. `https://192.168.1.71`. Testers' browsers warn once about the
-certificate (Caddy makes it on this PC): "Advanced" → "Continue". Make each tester an account at `/admin/`.
+certificate (Caddy makes it on this PC): "Advanced" → "Continue". Make each tester an account on the Accounts page.
 `tools\lan\unshare.ps1` undoes the forward, the rule and the keep-alive. Run `share.ps1` again after the PC gets a new
 address or restarts. The PC must stay on and awake. Networks that keep devices apart (many university and guest
 Wi-Fis, eduroam) block this; a home or lab router does not.

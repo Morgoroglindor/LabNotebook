@@ -421,7 +421,8 @@ mark { background: color-mix(in srgb, #f2a93b 45%, transparent); color: inherit;
 .bell-icon { width: 1.2rem; text-align: center; }
 .new-entry { display: inline-flex; gap: .4rem; align-items: center; }
 .from-template { font-size: .85rem; }
-@media (max-width: 760px) { .topsearch { display: none; } }
+/* narrow windows: the search box gets a row of its own under the top bar (phones: see the end of this file) */
+@media (max-width: 760px) { .topbar { flex-wrap: wrap; } .topsearch { order: 10; flex: 1 1 100%; margin: .1rem 0 .1rem; } }
 
 /* -------- conditions, reactions, labels, calibration, week, status, keys */
 .conditions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem .8rem; }
@@ -459,3 +460,45 @@ td.warn-cell { color: var(--warn); font-weight: 600; }
 .name-peak input { width: 120px; padding: .1rem .3rem; font-size: .8rem; }
 .topbar a.user:hover { text-decoration: none; color: var(--text); }
 @media (max-width: 900px) { .conditions { grid-template-columns: 1fr 1fr; } .calib-grid { grid-template-columns: 1fr; } }
+
+/* -------- accounts, password */
+.account-form, .password-form { display: flex; flex-direction: column; gap: .7rem; margin-top: 1rem; }
+.account-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: .6rem .9rem; }
+.account-fields input, .account-fields select { width: 100%; }
+.handover-text { background: var(--card); border: 1px solid var(--border); border-radius: 6px; padding: .5rem .7rem; margin: .5rem 0;
+  font-size: .85rem; white-space: pre-wrap; user-select: all; }
+.handover button { margin-right: .4rem; }
+table.accounts td.actions { text-align: right; white-space: nowrap; }
+table.accounts td.actions button { margin-left: .2rem; }
+p.ok { color: var(--ok); }
+
+/* -------- phones (and narrow windows): one column, nothing wider than the screen; wide tables scroll sideways */
+.logout-icon { display: none; }
+@media (max-width: 640px) {
+  .topbar { padding: .4rem .7rem; gap: .45rem; }
+  .brand-name, .user-name, .logout-text, .status-link { display: none; }
+  .logout-icon { display: inline; }
+  .page { padding: .8rem .7rem 3rem; }
+  h1 { font-size: 1.3rem; }
+  .page-head h1 { flex: 1 1 100%; }
+  .section-head { flex-wrap: wrap; gap: .5rem; }
+  .upload-controls { flex-wrap: wrap; }
+  .tabs { overflow-x: auto; scrollbar-width: none; }
+  .tab { white-space: nowrap; padding: .5rem .7rem; }
+  table.list, .proc-table { display: block; overflow-x: auto; max-width: 100%; }
+  .sheet { padding: 1rem .8rem .9rem 1.3rem; }
+  .sheet::before { left: .65rem; }
+  .sheet-title { font-size: 1.25rem; }
+  .sheet-foot { grid-template-columns: 1fr; gap: 1rem; }
+  .bell-menu { position: fixed; left: .5rem; right: .5rem; top: 3.2rem; width: auto; }
+  .login form { width: 100%; max-width: 360px; }
+  .conditions { grid-template-columns: 1fr; }
+  .data-head { flex-wrap: wrap; }
+  .data-head > span:nth-child(2) { min-width: 0; flex: 1 1 200px; overflow-wrap: anywhere; }
+  .grid { grid-template-columns: 1fr; }
+  .facts { grid-template-columns: 1fr; gap: 0; }
+  .facts dd { margin-bottom: .35rem; }
+  /* phones: bigger touch targets */
+  button, .button, select { min-height: 2.1rem; }
+  input, select, textarea { font-size: 16px; }          /* below 16px iPhones zoom the page in on focus */
+}
