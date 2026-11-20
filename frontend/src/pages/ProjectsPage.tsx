@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type Project } from '../api'
 import { useTitle } from '../identity'
+import WeekCard from '../components/WeekCard'
 
 export default function ProjectsPage() {
   const [projects, setProjects] = useState<Project[] | null>(null)
@@ -38,6 +39,7 @@ export default function ProjectsPage() {
         </form>
       )}
       {error && <p className="error">{error}</p>}
+      <WeekCard />
       {projects === null ? <p className="muted">Loading…</p> : projects.length === 0 ? (
         <div className="card empty"><div className="big">⚗</div>No projects yet. Create one, or ask a project owner to add you.</div>
       ) : (

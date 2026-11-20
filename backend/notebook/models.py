@@ -69,6 +69,8 @@ class Experiment(models.Model):
     procedure = models.JSONField(default=dict, blank=True,
                                  help_text='The final procedure written from the entry (for a thesis, paper or SI)')
     text = models.TextField(blank=True, help_text='The words of the text, for search (made on every save)')
+    conditions = models.JSONField(default=dict, blank=True,
+                                  help_text='Reaction conditions: temperature, time, solvent, atmosphere, scale, notes')
     molecules = models.JSONField(default=list, blank=True,
                                  help_text='The molecules of the drawing: [{inchikey, smiles, formula, role}], for lineage')
     repeat_of = models.ForeignKey('self', on_delete=models.PROTECT, null=True, blank=True, related_name='repeats',
@@ -120,7 +122,7 @@ class Experiment(models.Model):
         return ExperimentVersion.objects.create(experiment=self, version=self.version, title=self.title,
                                                 status=self.status, body=self.body, drawing=self.drawing,
                                                 smiles=self.smiles, stoich=self.stoich, procedure=self.procedure,
-                                                saved_by=user, changes=list(changes))
+                                                conditions=self.conditions, saved_by=user, changes=list(changes))
 
 
 class ExperimentVersion(models.Model):
@@ -133,6 +135,7 @@ class ExperimentVersion(models.Model):
     smiles = models.TextField(blank=True)
     stoich = models.JSONField(default=dict, blank=True)
     procedure = models.JSONField(default=dict, blank=True)
+    conditions = models.JSONField(default=dict, blank=True)
     saved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+', null=True)
     saved_at = models.DateTimeField(auto_now_add=True)
     changes = models.JSONField(default=list, blank=True, help_text='Fields changed since the version before')
@@ -153,6 +156,9 @@ class Sample(models.Model):
     smiles = models.TextField(blank=True)
     inchikey = models.CharField(max_length=27, blank=True, db_index=True)
     notes = models.TextField(blank=True)
+    location = models.CharField(max_length=120, blank=True, help_text='Where it is kept: freezer 2, box B, position 14')
+    amount = models.CharField(max_length=60, blank=True, help_text='How much is left: 120 mg, 2 mL of 10 mM')
+    appearance = models.CharField(max_length=120, blank=True, help_text='Red powder, colourless oil …')
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -370,3 +376,54 @@ def notify(user, actor, kind, text, experiment=None):
     if user is None or (actor is not None and user.pk == actor.pk):
         return None
     return Notification.objects.create(user=user, actor=actor, kind=kind, text=text[:300], experiment=experiment)
+
+
+class ApiKey(models.Model):
+    """A personal access key for the desktop programs (LC viewer, Xpectra, Kekulex: "Send to notebook"). Only its
+    SHA-256 is stored; the key itself is shown once, when made. Revoked keys stop working at once."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='api_keys')
+    name = models.CharField(max_length=80, help_text='Where it is used: "HPLC PC", "my laptop"')
+    prefix = models.CharField(max_length=8, help_text='The first characters, to tell keys apart')
+    key_hash = models.CharField(max_length=64, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+
+class Compound(models.Model):
+    """A compound of a project's library, as LC viewer keeps them (library.py): retention time, UV-vis spectrum on a
+    1 nm grid, lambda max, main m/z; peaks of later runs are named by matching against it."""
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name='compounds')
+    name = models.CharField(max_length=120)
+    entry = models.JSONField(default=dict, help_text="LC viewer's library entry: name, rt, uv, lmax, mz, ions")
+    dataset = models.ForeignKey(Dataset, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['name']
+        unique_together = [('project', 'name')]
+
+
+class Calibration(models.Model):
+    """A calibration line from standards (concentration -> HPLC peak area at a wavelength and time, or absorbance at a
+    wavelength), and the samples measured with it."""
+    LC, UV = 'lc', 'uv'
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name='calibrations')
+    name = models.CharField(max_length=120)
+    kind = models.CharField(max_length=4, choices=[(LC, 'HPLC peak area'), (UV, 'Absorbance')])
+    nm = models.FloatField(help_text='Wavelength (nm)')
+    rt = models.FloatField(null=True, blank=True, help_text='Retention time of the peak (min), for HPLC')
+    rt_tol = models.FloatField(default=0.3)
+    unit = models.CharField(max_length=20, default='mg/mL')
+    standards = models.JSONField(default=list, help_text='[{dataset, conc}]')
+    unknowns = models.JSONField(default=list, help_text='[{dataset, dilution}]')
+    through_zero = models.BooleanField(default=False)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']

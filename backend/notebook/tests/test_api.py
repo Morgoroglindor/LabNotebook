@@ -465,3 +465,91 @@ def test_restore_brings_back_an_older_version_without_erasing(project, ana):
     assert c.get(f'/api/experiments/{e["id"]}/versions/?version=3').data['drawing'] == {'atoms': [], 'bonds': []}   # still there
     ev = c.get(f'/api/experiments/{e["id"]}/history/').data[0]
     assert ev['action'] == 'restored' and ev['detail']['restored_from'] == 2 and ev['detail']['fields'] == ['drawing']
+
+
+def lc_csv_scaled(scale, name):
+    t = np.linspace(0, 10, 1201)
+    y = scale * 50 * np.exp(-((t - 3) / 0.08) ** 2) + 20 * np.exp(-((t - 6) / 0.1) ** 2) + np.random.default_rng(2).normal(0, .05, t.size)
+    f = io.BytesIO(('Time (min),Absorbance (mAU)\n' + '\n'.join(f'{a:.5f},{b:.5f}' for a, b in zip(t, y)) + '\n').encode())
+    f.name = name
+    return f
+
+
+def test_access_key_uploads_by_the_code_in_the_file_name(project, ana):
+    from rest_framework.test import APIClient
+    c = client_for(ana)
+    e = c.post('/api/experiments/', {'project': project.id, 'title': 'Run'}, format='json').data
+    c.post('/api/samples/', {'project': project.id, 'experiment': e['id'], 'name': 'crude'}, format='json')
+    k = c.post('/api/keys/', {'name': 'HPLC PC'}, format='json').data
+    assert k['key'].startswith('lnk_') and k['prefix'] == k['key'][:8]
+    desk = APIClient()
+    desk.credentials(HTTP_AUTHORIZATION=f'Key {k["key"]}')
+    r = desk.post('/api/upload/', {'file': lc_csv_scaled(1, 'AB-001-1_run2.csv'), 'hint': 'lc', 'program': 'LC viewer'}, format='multipart')
+    assert r.status_code == 201, r.data
+    assert r.data['sample_code'] == 'AB-001-1' and r.data['status'] == 'parsed' and r.data['url'].startswith('/s/')
+    r = desk.post('/api/upload/', {'file': lc_csv_scaled(1, 'AB-001_run.csv')}, format='multipart')
+    assert r.status_code == 400 and 'AB-001-1' in str(r.data)                     # an entry code: names its samples
+    assert desk.post('/api/keys/', {'name': 'x'}, format='json').status_code == 403   # keys do not make keys
+    c.post(f'/api/keys/{k["id"]}/revoke/', {}, format='json')
+    assert desk.get('/api/projects/').status_code in (401, 403)
+    assert c.get('/api/keys/').data[0]['revoked_at'] is not None
+
+
+def test_week_lists_what_waits_for_me(project, ana, bruno):
+    a, b = client_for(ana), client_for(bruno)
+    a.post(f'/api/projects/{project.id}/members/', {'username': 'bruno', 'role': 'member'}, format='json')
+    open_e = a.post('/api/experiments/', {'project': project.id, 'title': 'Still going'}, format='json').data
+    done = a.post('/api/experiments/', {'project': project.id, 'title': 'Finished'}, format='json').data
+    a.patch(f'/api/experiments/{done["id"]}/', {'status': 'done', 'base_version': 1}, format='json')
+    b.post(f'/api/experiments/{open_e["id"]}/comments/', {'body': 'Why 4 h?'}, format='json')
+    w = a.get('/api/week/').data
+    assert [x['code'] for x in w['open']] == ['AB-001'] and [x['code'] for x in w['to_sign']] == ['AB-002']
+    assert w['comments'][0]['body'] == 'Why 4 h?'
+    a.post(f'/api/experiments/{done["id"]}/sign/', {'password': 'a-long-password-1'}, format='json')
+    a.post(f'/api/experiments/{done["id"]}/request_witness/', {'username': 'bruno'}, format='json')
+    assert [x['code'] for x in b.get('/api/week/').data['witness']] == ['AB-002']
+
+
+def test_reactions_of_a_project_with_conditions_and_results(project, ana):
+    c = client_for(ana)
+    e = c.post('/api/experiments/', {'project': project.id, 'title': 'Ester'}, format='json').data
+    cond = {'temperature': '65 °C', 'time': '4 h', 'solvent': 'MeOH', 'atmosphere': 'N2'}
+    r = c.patch(f'/api/experiments/{e["id"]}/', {'conditions': cond, 'base_version': 1}, format='json')
+    assert r.data['version'] == 2 and c.get(f'/api/experiments/{e["id"]}/history/').data[0]['action'] == 'conditions edited'
+    s = c.post('/api/samples/', {'project': project.id, 'experiment': e['id'], 'name': 'pure', 'location': 'freezer 2, box B'}, format='json').data
+    assert s['location'] == 'freezer 2, box B'
+    upload(c, s['id'], lc_csv(), 'lc')
+    rx = c.get(f'/api/projects/{project.id}/reactions/').data[0]
+    assert rx['conditions'] == cond and rx['samples'][0]['results'][0]['kind'] == 'hplc'
+    assert rx['samples'][0]['results'][0]['rt'] == pytest.approx(3.0, abs=.02)
+
+
+def test_calibration_line_and_unknowns(project, ana):
+    c = client_for(ana)
+    s = c.post('/api/samples/', {'project': project.id, 'name': 'standards'}, format='json').data
+    std = [upload(c, s['id'], lc_csv_scaled(k, f'std{k}.csv'), 'lc') for k in (0.5, 1.0, 2.0)]
+    unk = upload(c, s['id'], lc_csv_scaled(1.5, 'unknown.csv'), 'lc')
+    cal = c.post('/api/calibrations/', {'project': project.id, 'name': 'Peak at 3 min', 'kind': 'lc', 'nm': 254, 'rt': 3.0,
+                                        'unit': 'mg/mL', 'standards': [{'dataset': d['id'], 'conc': k} for d, k in zip(std, (0.5, 1.0, 2.0))],
+                                        'unknowns': [{'dataset': unk['id'], 'dilution': 2}]}, format='json').data
+    r = c.get(f'/api/calibrations/{cal["id"]}/result/').data
+    assert r['fit']['r2'] > 0.999 and r['fit']['n'] == 3
+    u = [row for row in r['rows'] if row['role'] == 'unknown'][0]
+    assert u['conc'] == pytest.approx(3.0, rel=0.03)                 # 1.5 mg/mL measured, diluted 2x
+
+
+def test_compound_library_from_a_peak(project, ana):
+    c = client_for(ana)
+    s = c.post('/api/samples/', {'project': project.id, 'name': 'x'}, format='json').data
+    d = upload(c, s['id'], lc_csv(), 'lc')
+    r = c.post('/api/compounds/', {'dataset': d['id'], 'nm': 254, 'rt': 6.0, 'name': 'Second peak'}, format='json')
+    assert r.status_code == 201 and r.data['entry']['rt'] == pytest.approx(6.0, abs=.02)
+    assert [x['name'] for x in c.get(f'/api/compounds/?project={project.id}').data] == ['Second peak']
+
+
+def test_status_is_for_administrators(project, ana, bruno):
+    assert client_for(bruno).get('/api/status/').status_code == 403
+    ana.is_staff = True
+    ana.save()
+    r = client_for(ana).get('/api/status/').data
+    assert r['disk']['free'] > 0 and r['counts']['projects'] >= 1 and r['database']['size'] >= 0   # (the test database lives in memory)

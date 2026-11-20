@@ -5,6 +5,7 @@ import { api, canWrite, formatDate, formatSize, type Dataset, type Project, type
 import { useAuth } from '../auth'
 import { programOf } from './DatasetView'
 import RichText from './RichText'
+import { CalibrationsList } from '../pages/CalibrationPage'
 
 /** Templates usable in this project (its own and the lab's): write new ones, see their text, retire old ones. */
 export function TemplatesTab({ project }: { project: Project }) {
@@ -107,7 +108,8 @@ export function DataTab({ project }: { project: Project }) {
   const shown = (items || []).filter(d => !kind || (kind === 'lc' ? d.technique === 'lc' : d.technique !== 'lc'))
   return (
     <>
-      <div className="filters">
+      <CalibrationsList project={project} />
+      <div className="filters" style={{ marginTop: '1rem' }}>
         <select value={kind} onChange={e => setKind(e.target.value)}><option value="">All files</option><option value="lc">Chromatograms (LC viewer)</option>
           <option value="xp">Spectra (Xpectra)</option></select>
         <span className="spacer" />

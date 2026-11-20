@@ -10,6 +10,7 @@ import { renderScheme } from '../scheme'
 import KekulexFrame from '../components/KekulexFrame'
 import RichText from '../components/RichText'
 import StoichTable from '../components/StoichTable'
+import ConditionsPanel from '../components/ConditionsPanel'
 import { hasStampFor, outlineOf, type OutlineItem } from '../editor/nodes'
 import { useTitle } from '../identity'
 import type { Grid } from '../stoich'
@@ -104,8 +105,8 @@ export default function ExperimentPage() {
   }, [flush])
 
   useTitle(exp && `${exp.code} ${exp.title}`)
-  const molKey = (ms: { inchikey: string; role: string | null }[] = []) => ms.map(m => `${m.inchikey}:${m.role}`).sort().join(' ')
-  const storeMolecules = (mols: Molecule[]) => mols.map(m => ({ inchikey: m.inchikey, smiles: m.smiles, formula: m.formula, role: m.role }))
+  const molKey = (ms: { inchikey: string; role: string | null; mw?: number }[] = []) => ms.map(m => `${m.inchikey}:${m.role}:${m.mw ? 1 : 0}`).sort().join(' ')
+  const storeMolecules = (mols: Molecule[]) => mols.map(m => ({ inchikey: m.inchikey, smiles: m.smiles, formula: m.formula, role: m.role, mw: m.mw }))
   const outline = useMemo(() => (editor ? outlineOf(editor) : []), [editor, body])   // eslint-disable-line react-hooks/exhaustive-deps
   const inText = useMemo(() => embeddedIds(body, 'fileEmbed'), [body])
 
@@ -213,6 +214,13 @@ export default function ExperimentPage() {
               </table>
             )}
           </section>}
+
+          {molecules.some(m => m.role) && (
+            <section className="sheet-section">
+              <div className="section-head"><h2 className="rule-title">Reaction conditions</h2><span className="muted small">fields, so the project's Reactions tab can compare them</span></div>
+              <ConditionsPanel value={exp.conditions || {}} editable={write} onChange={conditions => { setExp({ ...exp, conditions }); change({ conditions }) }} />
+            </section>
+          )}
 
           {molecules.some(m => m.role) && (
             <section className="sheet-section">

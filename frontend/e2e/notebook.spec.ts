@@ -101,6 +101,8 @@ test('a reaction drawn in Kekulex gives the stoichiometry table', async ({ page 
   // calculated values show in grey inside the inputs (as placeholders) until something is typed over them
   await expect(page.locator('table.stoich').first().locator('tr', { hasText: 'Reactant Moles' }).locator('input').first()).toHaveAttribute('placeholder', '9.99 mmol')
   await expect(page.locator('table.stoich').nth(1).locator('tr', { hasText: 'Expected Mass' })).toContainText('1.36 g')
+  await page.keyboard.press('Control+s')
+  await expect(page.locator('.badge.saved')).toContainText('Saved', { timeout: 20_000 })
 })
 
 test('a comment reaches the author through the bell', async ({ page, browser }) => {
@@ -128,4 +130,48 @@ test('a comment reaches the author through the bell', async ({ page, browser }) 
   await expect(page.locator('.bell-count')).toHaveText('1')
   await page.getByTitle('Notifications').click()
   await expect(page.locator('.bell-menu')).toContainText('Bruno Costa commented on E2-001')
+})
+
+
+test('conditions, reaction table, label, keys, status, my week', async ({ page }) => {
+  await login(page, 'ana')
+  await page.getByText('Browser test project').click()
+  // the entry with the drawn reaction (test 2): conditions, and an amount of product for a yield
+  await page.getByRole('button', { name: /^Notebook/ }).click()
+  await page.locator('.tl-entry').filter({ hasText: 'Experiment of' }).first().click()
+  await expect(page.locator('.conditions')).toBeVisible({ timeout: 30_000 })
+  for (const [label, v] of [['Temperature', '65 °C'], ['Time', '4 h'], ['Solvent', 'MeOH']]) {
+    const f = page.locator('.conditions label', { hasText: label }).locator('input')
+    await f.fill(v)
+    await f.press('Enter')
+  }
+  const measured = page.locator('table.stoich').nth(1).locator('tr', { hasText: 'Measured Mass' }).locator('input')
+  await measured.fill('1.0 g')
+  await measured.press('Enter')
+  await page.keyboard.press('Control+s')
+  await expect(page.locator('.badge.saved')).toContainText('Saved', { timeout: 20_000 })
+  // the project's reaction table compares them
+  await page.locator('.crumbs').getByRole('link', { name: /^E2/ }).click()
+  await page.getByRole('button', { name: 'Reactions' }).click()
+  const row = page.locator('table.list tbody tr').filter({ hasText: 'MeOH' })
+  await expect(row).toContainText('65 °C')
+  await expect(row).toContainText('74')                       // 1.0 g / 1.36 g expected = 74 %
+  // a label with a QR code for the sample of test 1
+  await page.goto('/')
+  await page.getByLabel('Search').fill('crude product')
+  await page.getByLabel('Search').press('Enter')
+  await page.locator('.results').getByRole('link', { name: /E2-001-1/ }).click()
+  await page.getByRole('link', { name: '🏷 Label' }).click()
+  await expect(page.locator('.label .qr')).toHaveAttribute('src', /^data:image\/png/)
+  await expect(page.locator('.label-code').first()).toHaveText('E2-001-1')
+  // an access key for a desktop program, shown once
+  await page.goto('/keys')
+  await page.getByPlaceholder('HPLC PC in room 214').fill('E2E PC')
+  await page.getByRole('button', { name: 'Make a key' }).click()
+  await expect(page.locator('.key-show code')).toHaveText(/^lnk_/)
+  // the administrator's status page and "Your week" on the home page
+  await page.goto('/status')
+  await expect(page.locator('.stat').first()).toContainText('Disk free')
+  await page.goto('/')
+  await expect(page.locator('.week')).toContainText('Your week')
 })

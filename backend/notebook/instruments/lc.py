@@ -124,9 +124,12 @@ def _band(arrays, nm, bw):
     return pda_tools.extract_chromatogram(wl, A.astype(float), nm, bw)
 
 
-def chromatogram(arrays, nm, bw=BAND_NM):
-    """The chromatogram at nm (band bw), its integrated peaks (with their filled areas for the plot) and the main one."""
+def chromatogram(arrays, nm, bw=BAND_NM, library=None):
+    """The chromatogram at nm (band bw), its integrated peaks (with their filled areas for the plot) and the main one.
+    With a full PDA, each peak also gets its PDA purity (LC viewer's peak_tools.peak_purity, 0-1000) and, given a
+    compound library (LC viewer's library entries), the name of the compound it matches (library.match)."""
     import pda_tools
+    import peak_tools
     t = arrays['t']
     y = _band(arrays, nm, bw)
     if len(y) < 8:
@@ -136,12 +139,17 @@ def chromatogram(arrays, nm, bw=BAND_NM):
     peaks = pda_tools.auto_peaks(t, yc, thr)
     total = sum(max(p['area_min'], 0) for p in peaks) or 1.0
     rows = []
-    for i, p in enumerate(sorted(peaks, key=lambda p: p['rt'])[:MAX_PEAKS], 1):
+    pda = len(arrays['wl']) >= MIN_PDA_WAVELENGTHS
+    ordered = sorted(peaks, key=lambda p: p['rt'])[:MAX_PEAKS]
+    names = _identify(arrays, ordered, library) if (library and pda) else {}
+    for i, p in enumerate(ordered, 1):
         fx, fy = downsample(p['ts'], p['ys'], FILL_POINTS)                 # on the baseline-corrected trace, as
         _fx, fb = downsample(p['ts'], p['base'], FILL_POINTS)              # LC viewer draws it ('BL')
         rows.append(dict(n=i, rt=finite(p['rt'], 5), start=finite(p['start'], 5), end=finite(p['end'], 5),
                          height=finite(p['height']), area=finite(p['area_s']), area_pct=finite(100 * p['area_min'] / total, 4),
                          fwhm_s=finite(p['fwhm_s'], 4),
+                         purity=_purity(arrays, p) if pda else None,
+                         **names.get(i - 1, {}),
                          fill=dict(x=[finite(v, 7) for v in fx], y=[finite(v) for v in fy], base=[finite(v) for v in fb])))
     main = max(rows, key=lambda r: r['area'] or 0) if rows else None
     xs, ys = downsample(t, yc)
@@ -206,3 +214,50 @@ def _gradient(g):
         return None
     return dict(points=[[finite(a, 5), finite(b, 5)] for a, b in g.get('points', [])], flow=finite(g.get('flow')),
                 temperature=finite(g.get('temperature')))
+
+
+def _purity(arrays, p):
+    import peak_tools
+    try:
+        r = peak_tools.peak_purity(arrays['t'], arrays['wl'], arrays['A'].astype(float), p)
+    except Exception:
+        return None
+    return finite(r['purity'], 4) if r else None
+
+
+def apex(arrays, p):
+    """(wl, spectrum) at a peak's apex, background corrected and smoothed, as LC viewer stores it in its library."""
+    import peak_tools
+    return peak_tools.clean_apex(arrays['t'], arrays['wl'], arrays['A'].astype(float), p)
+
+
+def ions_at(arrays, rt, n=5):
+    m = ms_at(arrays, rt)
+    return [l['mz'] for l in (m['labels'] if m else [])][:n]
+
+
+def _identify(arrays, peaks, library):
+    import library as lib
+    cands = []
+    for p in peaks:
+        wl, spec = apex(arrays, p)
+        cands.append(dict(rt=p['rt'], wl=wl, spec=spec, ions=ions_at(arrays, p['rt'])))
+    out = {}
+    for i, entry, score, mz in lib.match(library, cands):
+        out[i] = dict(name=entry['name'], match_uv=finite(score, 4), match_mz=finite(mz, 6))
+    return out
+
+
+def peak_for_library(arrays, nm, rt, bw=BAND_NM):
+    """LC viewer's library entry fields for the integrated peak nearest rt at nm: (rt, wl, spectrum, main m/z, ions)."""
+    import pda_tools
+    y = _band(arrays, nm, bw)
+    yc = pda_tools.correct_baseline(y, 'asls', 1e7, 1e-3)[0]
+    thr = max(4 * pda_tools.noise_sigma(yc), 0.02 * float(np.nanmax(yc)), 1e-12)
+    peaks = pda_tools.auto_peaks(arrays['t'], yc, thr)
+    if not peaks:
+        raise ReadError('No peak there')
+    p = min(peaks, key=lambda q: abs(q['rt'] - rt))
+    wl, spec = apex(arrays, p) if len(arrays['wl']) >= MIN_PDA_WAVELENGTHS else (None, None)
+    ions = ions_at(arrays, p['rt'])
+    return p['rt'], wl, spec, (ions[0] if ions else None), ions

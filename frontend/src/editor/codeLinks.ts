@@ -20,7 +20,8 @@ export function loadProjectCodes() {
 function pattern() {
   if (!projectCodes.length) return null
   const alt = [...projectCodes].sort((a, b) => b.length - a.length).map(c => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')
-  return new RegExp(`(?<![\\w-])(?:${alt})-(?:(?:\\d{3}|[1-9]\\d{3,})(?:-[1-9]\\d*)?|S(?:\\d{3}|[1-9]\\d{3,}))(?![\\w-])`, 'g')
+  // (an underscore separates: BT-001-1_run2 names BT-001-1)
+  return new RegExp(`(?<![A-Za-z0-9-])(?:${alt})-(?:(?:\\d{3}|[1-9]\\d{3,})(?:-[1-9]\\d*)?|S(?:\\d{3}|[1-9]\\d{3,}))(?![A-Za-z0-9-])`, 'g')
 }
 
 function decorate(doc: any) {

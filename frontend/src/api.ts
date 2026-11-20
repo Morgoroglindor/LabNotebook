@@ -10,6 +10,7 @@ export interface Member { id: number; user: User; role: Role }
 export interface Sample {
   id: number; code: string; project: number; experiment: number | null; experiment_code: string | null
   number: number; name: string; smiles: string; inchikey: string; notes: string; created_at: string; dataset_count: number
+  location: string; amount: string; appearance: string
 }
 export interface ExperimentListItem {
   id: number; code: string; project: number; number: number; title: string; status: 'draft' | 'ongoing' | 'done'
@@ -30,7 +31,7 @@ export interface Experiment extends ExperimentListItem {
   project_code: string; body: Record<string, unknown>; drawing: Record<string, unknown> | null
   smiles: string; inchikeys: string; stoich: Record<string, Record<string, number | boolean>>; samples: Sample[]
   attachments: Attachment[]; addenda: Addendum[]; procedure: Record<string, any>
-  molecules: { inchikey: string; smiles: string; formula: string; role: string | null }[]; archive_sha256: string
+  molecules: StoredMolecule[]; archive_sha256: string; conditions: Conditions
 }
 export interface VersionItem { version: number; title: string; saved_at: string; saved_by: User | null; changes: string[] }
 export interface Plot {
@@ -146,3 +147,14 @@ export interface Related {
 export interface Template { id: number; name: string; description: string; project: number | null; body: Record<string, any>; created_by: User; created_at: string; archived: boolean }
 export interface Comment { id: number; body: string; created_at: string; author: User; resolved_at: string | null; resolved_by: User | null }
 export interface Notice { id: number; kind: string; text: string; created_at: string; read: boolean; experiment: number | null; actor: User | null }
+
+export interface StoredMolecule { inchikey: string; smiles: string; formula: string; role: string | null; mw?: number }
+export interface Conditions { temperature?: string; time?: string; solvent?: string; atmosphere?: string; scale?: string; notes?: string }
+export interface ReactionRow extends Omit<EntryRef, 'author'> {
+  project: string; author: User; molecules: StoredMolecule[]; stoich: Record<string, Record<string, number | boolean>>
+  conditions: Conditions; smiles: string; signed_at: string | null; witnessed: boolean; updated_at: string; aim: string; conclusion: string
+  samples: { id: number; code: string; name: string; inchikey: string; results: { kind: string; dataset: number; rt?: number; purity?: number; nm?: number; lambda_max?: number; name: string }[] }[]
+}
+export interface Calibration { id: number; project: number; name: string; kind: 'lc' | 'uv'; nm: number; rt: number | null; rt_tol: number; unit: string
+  standards: { dataset: number; conc: number }[]; unknowns: { dataset: number; dilution: number }[]; through_zero: boolean; created_by: User; created_at: string }
+export interface Compound { id: number; project: number; name: string; entry: { name: string; rt: number; lmax?: number[]; mz?: number }; dataset: number | null; created_by: User }

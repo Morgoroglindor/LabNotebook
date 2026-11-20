@@ -4,6 +4,11 @@ import { useAuth } from './auth'
 import Bell from './components/Bell'
 import ComparePage from './pages/ComparePage'
 import SearchPage from './pages/SearchPage'
+import CalibrationPage from './pages/CalibrationPage'
+import KeysPage from './pages/KeysPage'
+import LabelPage from './pages/LabelPage'
+import StatusPage from './pages/StatusPage'
+import SummaryPage from './pages/SummaryPage'
 import ExperimentPage from './pages/ExperimentPage'
 import LoginPage from './pages/LoginPage'
 import ProcedurePage from './pages/ProcedurePage'
@@ -33,9 +38,9 @@ export default function App() {
           <SearchBox />
           <span className="spacer" />
           <Bell />
-          {user.is_staff && <a href="/admin/" className="button ghost small" title="Accounts, and fixing records by hand">Admin</a>}
+          {user.is_staff && <Link to="/status" className="button ghost small" title="Disk, database, backups; the admin site for accounts">Status</Link>}
           <ThemeButton />
-          <span className="user"><span className="avatar">{initials}</span>{user.name}</span>
+          <Link to="/keys" className="user" title="Your access keys for LC viewer, Xpectra and Kekulex"><span className="avatar">{initials}</span>{user.name}</Link>
           <button className="small ghost" onClick={logout}>Log out</button>
         </header>
       )}
@@ -49,6 +54,11 @@ export default function App() {
           <Route path="/s/:id" element={<SamplePage />} />
           <Route path="/compare" element={<ComparePage />} />
           <Route path="/search" element={<SearchPage />} />
+          <Route path="/p/:id/summary" element={<SummaryPage />} />
+          <Route path="/s/:id/label" element={<LabelPage />} />
+          <Route path="/calibrations/:id" element={<CalibrationPage />} />
+          <Route path="/status" element={<StatusPage />} />
+          <Route path="/keys" element={<KeysPage />} />
           <Route path="*" element={<div className="center">Page not found. <Link to="/">Projects</Link></div>} />
         </Routes>
       </main>

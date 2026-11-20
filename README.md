@@ -71,6 +71,39 @@ the lab's own programs:
 - **Light / dark / follow-system** theme (the ◐ button), as in the desktop programs.
 - Search experiments by title, SMILES or InChIKey.
 
+### With the desktop programs and around the bench
+
+- **Access keys** (click your name in the top bar): a key per computer or program, shown once, revocable, with
+  "last used". The desktop programs send it as `Authorization: Key lnk_…`; a key cannot make more keys.
+- **Send to the lab notebook…** in the File menu of LC viewer and Xpectra uploads the open file(s) to the sample whose
+  code is in the file or folder name (`BT-001-1_run3.lcd` → sample BT-001-1; asks when there is none). Kekulex's
+  "Send the drawing to the lab notebook…" puts the drawing, with its molecules and reaction roles, into an entry.
+  The first time, each program asks for the notebook's address and a key (stored in the user's settings).
+  The shared client is `tools/desktop/notebook_client.py`; copy it into each program's folder when it changes.
+  API: `POST /api/upload/` (file + optional `code`).
+- **↗ Open in LC viewer / Xpectra** on a data file: an `lcviewer://` / `xpectra://` link that the installed program
+  handles (it downloads the raw file with its key into `%TEMP%\LabNotebook\` and opens it). The two installers register
+  these links, so the programs must be reinstalled from the new installers once.
+- **Reaction conditions** (temperature, time, solvent, atmosphere, scale, other) under the drawing, versioned with the
+  entry; the project's **Reactions** tab is a sortable table of every reaction: product, scale, conditions, yield,
+  HPLC purity and RT, λmax, with links to the entries.
+- **Weekly summary** (Reactions tab → "summary"): the period's entries grouped by person, with aims, results and
+  conclusions; printable for the group meeting. **Your week** on the home page: drafts to finish, witness requests,
+  mentions, samples without data.
+- **Sample storage**: where it is kept, amount left, appearance. **🏷 Label** prints vial labels (50×25 mm or
+  70×37 mm) with a QR code to the sample's page, so a phone at the bench opens it.
+- **Calibration curves** (Data tab): standards with their concentrations, measured as the LC peak area at a time and
+  wavelength or the absorbance at a wavelength; linear fit (or through zero) with R², and the unknowns' concentrations
+  (× dilution), flagged when outside the standards.
+- **Kinetics fits** on the Xpectra page's Kinetics tab, with Xpectra's own fitting code: first order (with or without
+  offset), two exponentials, second order, zero order, A → B → C; parameters ± standard errors, half-lives, fit curves.
+- **Compound library and peak purity** on the LC viewer page: a PDA purity per peak (1000 = same spectrum across the
+  peak, below 990 flagged), and "＋ library" names a peak (its time, UV spectrum and m/z) for the project; later runs
+  get that peak named, using LC viewer's library matching.
+- **Status** (staff, top bar): disk space, database size, last backups, files that failed or are still being read.
+- **Automatic checks**: `.github/workflows/checks.yml` runs the backend tests, the type check / build and the browser
+  tests on GitHub at every push.
+
 ## Folders
 
 ```
@@ -166,8 +199,6 @@ off the server. Uploaded files can instead go to S3-compatible storage (`S3_*` i
 
 ## Next steps
 
-1. Reading large files in a background job instead of while the upload waits.
-2. PDF export of an experiment (text, drawing, stoichiometry, plots), signing / locking finished entries.
-3. Images and attachments inside the notes; experiment templates.
-4. Overlaying runs of several files (several chromatograms, or spectra from several files) on one page.
-5. NMR prediction and 3D from Kekulex (need RDKit with conformers on the server).
+1. Chemical inventory (bottles, locations, linked to the stoichiometry).
+2. NMR: its own program first, then its reader and page here, like LC viewer and Xpectra.
+3. Export of a whole project (entries, samples and data) for a thesis or a paper's supporting information.

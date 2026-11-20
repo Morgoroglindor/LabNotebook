@@ -59,7 +59,7 @@ export default function SamplePage() {
     }
   }
 
-  async function saveField(field: 'name' | 'smiles' | 'notes', value: string) {
+  async function saveField(field: 'name' | 'smiles' | 'notes' | 'location' | 'amount' | 'appearance', value: string) {
     if (value === sample![field]) return
     setSample(await api.patch<Sample>(`samples/${sample!.id}/`, { [field]: value }))
   }
@@ -80,7 +80,13 @@ export default function SamplePage() {
       <div className="sample-fields">
         <label>SMILES<input className="mono" defaultValue={sample.smiles} readOnly={!write} onBlur={e => saveField('smiles', e.target.value)} /></label>
         {sample.inchikey && <label>InChIKey<input className="mono" value={sample.inchikey} readOnly /></label>}
-        <label className="grow">Notes<input defaultValue={sample.notes} readOnly={!write} placeholder="Purification, storage, appearance…" onBlur={e => saveField('notes', e.target.value)} /></label>
+        <label className="grow">Notes<input defaultValue={sample.notes} readOnly={!write} placeholder="Purification, how it was made…" onBlur={e => saveField('notes', e.target.value)} /></label>
+      </div>
+      <div className="sample-fields">
+        <label>Where it is kept<input defaultValue={sample.location} readOnly={!write} placeholder="Freezer 2, box B, position 14" onBlur={e => saveField('location', e.target.value)} /></label>
+        <label>Amount left<input defaultValue={sample.amount} readOnly={!write} placeholder="120 mg" onBlur={e => saveField('amount', e.target.value)} /></label>
+        <label>Appearance<input defaultValue={sample.appearance} readOnly={!write} placeholder="Red powder" onBlur={e => saveField('appearance', e.target.value)} /></label>
+        <Link className="button" to={`/s/${sample.id}/label`} style={{ alignSelf: 'end' }} title="Print a vial label with a QR code to this page">🏷 Label</Link>
       </div>
 
       <section className="card">

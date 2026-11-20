@@ -39,7 +39,8 @@ def plain_text(doc):
 def _pattern(codes):
     alt = '|'.join(sorted((re.escape(c) for c in codes), key=len, reverse=True))
     num = r'(\d{3}|[1-9]\d{3,})'                # 001 ... 999, then 1000 ... (no leading zero beyond three digits)
-    return re.compile(rf'(?<![\w-])({alt})-(?:{num}(?:-([1-9]\d*))?|S{num})(?![\w-])')
+    edge = r'A-Za-z0-9-'                        # an underscore separates: BT-001-1_run2.lcd names BT-001-1
+    return re.compile(rf'(?<![{edge}])({alt})-(?:{num}(?:-([1-9]\d*))?|S{num})(?![{edge}])')
 
 
 def find_codes(text, projects=None):

@@ -22,7 +22,7 @@ OUT = os.path.join(HERE, 'backend', 'labcore')
 SOURCES = {
     'lc': (os.environ.get('LC_VIEWER_DIR', os.path.join(DESKTOP, 'LC_viewer_project')),
            ['datasources.py', 'lcd_reader.py', 'bruker_baf.py', 'bruker_uv.py', 'bruker_yep.py', 'shimadzu_qgd.py',
-            'pda_tools.py', 'peak_tools.py', 'advisor_core.py', 'formula.py']),
+            'pda_tools.py', 'peak_tools.py', 'advisor_core.py', 'formula.py', 'library.py']),
     'spectra': (os.environ.get('XPECTRA_DIR', os.path.join(DESKTOP, 'Xpectra_project')),
                 ['cary_reader.py', 'other_formats.py', 'spectra.py', 'fitting.py']),
 }

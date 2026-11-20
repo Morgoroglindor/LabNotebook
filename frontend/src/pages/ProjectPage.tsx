@@ -6,8 +6,9 @@ import { api, canWrite, formatDate, longDay, timeOf, type AuditEvent, type Exper
 import { eventLine } from '../components/HistoryPanel'
 import { useTitle } from '../identity'
 import { DataTab, NewEntryButton, TemplatesTab } from '../components/ProjectTabs'
+import ReactionsTab from '../components/ReactionsTab'
 
-type Tab = 'experiments' | 'samples' | 'data' | 'structures' | 'templates' | 'history' | 'members'
+type Tab = 'experiments' | 'reactions' | 'samples' | 'data' | 'structures' | 'templates' | 'history' | 'members'
 
 export default function ProjectPage() {
   const { id } = useParams()
@@ -47,13 +48,14 @@ export default function ProjectPage() {
           onBlur={e => rename('description', e.target.value)} onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
       ) : project.description && <p className="muted" style={{ marginTop: 0 }}>{project.description}</p>}
       <nav className="tabs">
-        {([['experiments', `Notebook (${project.experiment_count})`], ['samples', `Samples (${project.sample_count})`], ['data', 'Data'],
+        {([['experiments', `Notebook (${project.experiment_count})`], ['reactions', 'Reactions'], ['samples', `Samples (${project.sample_count})`], ['data', 'Data'],
           ['structures', 'Structure search'], ['templates', 'Templates'], ['history', 'History'], ['members', 'Members']] as [Tab, string][]).map(([t, label]) => (
           <button key={t} className={tab === t ? 'tab active' : 'tab'} onClick={() => setTab(t)}>{label}</button>
         ))}
       </nav>
       {tab === 'experiments' && <Notebook project={project} />}
       {tab === 'samples' && <Samples project={project} write={write} />}
+      {tab === 'reactions' && <ReactionsTab project={project} />}
       {tab === 'data' && <DataTab project={project} />}
       {tab === 'structures' && <StructureSearch projectId={project.id} />}
       {tab === 'templates' && <TemplatesTab project={project} />}

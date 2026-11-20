@@ -12,7 +12,8 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   workers: 1,
   reporter: [['list']],
-  use: { baseURL: 'http://localhost:5174', channel: 'msedge', headless: true, viewport: { width: 1440, height: 1000 }, trace: 'retain-on-failure' },
+  // the installed Edge on the lab's PCs; Chromium on GitHub's machines (CI)
+  use: { baseURL: 'http://localhost:5174', channel: process.env.CI ? undefined : 'msedge', headless: true, viewport: { width: 1440, height: 1000 }, trace: 'retain-on-failure' },
   webServer: [
     { command: 'node e2e/start-backend.mjs', url: 'http://127.0.0.1:8001/api/auth/me/', reuseExistingServer: false, timeout: 120_000,
       env: { E2E_PASSWORD: process.env.E2E_PASSWORD } },

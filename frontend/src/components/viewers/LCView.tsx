@@ -10,6 +10,7 @@ import Chart, { rgba, TAB10 } from '../Chart'
 // change the wavelength.
 
 interface Peak { n: number; rt: number; start: number; end: number; height: number; area: number; area_pct: number; fwhm_s: number
+  purity?: number | null; name?: string; match_uv?: number | null; match_mz?: number | null
   fill?: { x: number[]; y: number[]; base: number[] } }
 interface Chrom { nm: number | null; bw: number; t: number[]; y: number[]; peaks: Peak[]; peak_count: number; main_peak: Peak | null }
 interface Spectrum { t: number; mean_of: number; wl: number[]; y: number[]; maxima: { nm: number; value: number }[] }
@@ -71,6 +72,13 @@ export default function LCView({ ds }: { ds: Dataset }) {
   const [showPeaks, setShowPeaks] = useState(true)
   const [showGrad, setShowGrad] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [naming, setNaming] = useState<{ rt: number; name: string } | null>(null)
+  async function addToLibrary() {
+    if (!naming || !chrom) return
+    await api.post('compounds/', { dataset: ds.id, nm: chrom.nm ?? 254, rt: naming.rt, name: naming.name })
+    setNaming(null)
+    setChrom(await api.get<Chrom>(`datasets/${ds.id}/lc/chromatogram/?nm=${chrom.nm ?? ''}&bw=${bw}`))
+  }
   const seq = useRef(0)
 
   useEffect(() => {
@@ -264,12 +272,23 @@ export default function LCView({ ds }: { ds: Dataset }) {
           <span className="muted small">{chrom.peak_count} peaks · LC viewer defaults: AsLS baseline, threshold max(4σ, 2 % of max)</span></div>
         {chrom.peaks.length === 0 ? <p className="muted">No peaks found.</p> : (
           <table className="list compact numbers">
-            <thead><tr><th /><th>#</th><th>RT (min)</th><th>Start</th><th>End</th><th>Height</th><th>Area (·s)</th><th>Area %</th><th>FWHM (s)</th></tr></thead>
+            <thead><tr><th /><th>#</th><th>RT (min)</th><th>Start</th><th>End</th><th>Height</th><th>Area (·s)</th><th>Area %</th><th>FWHM (s)</th>
+              {wlRange && <th title="PDA peak purity: how alike the spectra on the up and down slopes are to the apex spectrum (1000 = the same)">Purity</th>}
+              <th className="text">Compound</th></tr></thead>
             <tbody>{chrom.peaks.map((p, i) => (
               <tr key={p.n} className={`clickable ${chrom.main_peak?.n === p.n ? 'highlight' : ''}`} onClick={() => setCursor(p.rt)} title="Move the cursor here">
                 <td className="text"><span className="swatch" style={{ background: rgba(TAB10[i % 10], 0.6), display: 'inline-block' }} /></td>
                 <td>{p.n}</td><td>{p.rt.toFixed(3)}</td><td>{p.start.toFixed(3)}</td><td>{p.end.toFixed(3)}</td><td>{p.height.toFixed(2)}</td>
-                <td>{p.area.toFixed(1)}</td><td>{p.area_pct.toFixed(2)}</td><td>{p.fwhm_s?.toFixed(1)}</td></tr>
+                <td>{p.area.toFixed(1)}</td><td>{p.area_pct.toFixed(2)}</td><td>{p.fwhm_s?.toFixed(1)}</td>
+                {wlRange && <td className={p.purity != null && p.purity < 990 ? 'warn-cell' : ''}>{p.purity != null ? p.purity.toFixed(0) : ''}</td>}
+                <td className="text" onClick={e => e.stopPropagation()}>
+                  {p.name ? <span className="chip accent" title={`UV match ${p.match_uv ?? '–'}${p.match_mz ? ` · m/z ${p.match_mz}` : ''}`}>{p.name}</span>
+                    : naming?.rt === p.rt ? (
+                      <span className="name-peak"><input autoFocus value={naming.name} placeholder="Name" onChange={e => setNaming({ rt: p.rt, name: e.target.value })}
+                        onKeyDown={e => { if (e.key === 'Enter' && naming.name.trim()) addToLibrary(); if (e.key === 'Escape') setNaming(null) }} />
+                        <button className="small" disabled={!naming.name.trim()} onClick={addToLibrary}>Add</button></span>)
+                    : <button className="link small" title="Add this peak (time, UV spectrum, m/z) to the project's compound library: later runs get it named" onClick={() => setNaming({ rt: p.rt, name: '' })}>＋ library</button>}
+                </td></tr>
             ))}</tbody>
           </table>
         )}

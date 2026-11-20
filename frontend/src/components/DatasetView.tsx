@@ -41,6 +41,8 @@ export default function DatasetView({ id, write, onChanged }: { id: number; writ
         <span className="file" title={d.original_name}>· {d.original_name}</span>
         <span className="spacer" />
         <button className="small ghost" onClick={() => setShowInfo(v => !v)}>{showInfo ? 'Hide' : 'File'} info</button>
+        {prog && <a className="button small" href={`${prog === 'lc' ? 'lcviewer' : 'xpectra'}://open?server=${encodeURIComponent(location.origin)}&dataset=${d.id}`}
+          title={`Open the raw file in ${p!.name} on this computer (it fetches the file with your access key; see “Access keys”)`}>↗ Open in {p!.name}</a>}
         <a className="button small" href={`/api/datasets/${d.id}/download/`}>⤓ Raw file</a>
         {write && <select className="small" disabled={busy} value="" onChange={e => e.target.value && reparse(e.target.value)} style={{ fontSize: '.8rem', padding: '.15rem .4rem' }}>
           <option value="">{busy ? 'Reading…' : '↻ Read again'}</option>

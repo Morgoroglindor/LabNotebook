@@ -56,7 +56,7 @@ class SampleSerializer(serializers.ModelSerializer):
     class Meta:
         model = Sample
         fields = ['id', 'code', 'project', 'experiment', 'experiment_code', 'number', 'name', 'smiles', 'inchikey',
-                  'notes', 'created_at', 'dataset_count']
+                  'notes', 'location', 'amount', 'appearance', 'created_at', 'dataset_count']
         read_only_fields = ['number', 'created_at']
 
     def get_experiment_code(self, s):
@@ -121,7 +121,7 @@ class ExperimentSerializer(ExperimentListSerializer):
 
     class Meta(ExperimentListSerializer.Meta):
         fields = ExperimentListSerializer.Meta.fields + ['project_code', 'body', 'drawing', 'smiles', 'inchikeys', 'stoich',
-                                                         'procedure', 'molecules', 'archive_sha256',
+                                                         'procedure', 'molecules', 'conditions', 'archive_sha256',
                                                          'samples', 'attachments', 'addenda', 'base_version']
         read_only_fields = ['number', 'version', 'created_at', 'updated_at', 'signed_at', 'witnessed_at', 'archive_sha256']
 
@@ -135,8 +135,8 @@ class ExperimentVersionSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = ExperimentVersion
-        fields = ['id', 'version', 'title', 'status', 'body', 'drawing', 'smiles', 'stoich', 'procedure', 'saved_by',
-                  'saved_at', 'changes']
+        fields = ['id', 'version', 'title', 'status', 'body', 'drawing', 'smiles', 'stoich', 'procedure', 'conditions',
+                  'saved_by', 'saved_at', 'changes']
 
 
 class DatasetListSerializer(serializers.ModelSerializer):

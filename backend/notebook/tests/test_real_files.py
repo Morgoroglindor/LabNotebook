@@ -59,3 +59,17 @@ def test_scanning_kinetics():
     assert series == {'Sample1', 'Sample2', 'Baselines'}
     assert all(m['time'] is not None for m in r.meta['traces'] if not m['blank'])
     assert len(r.preview['plots'][0]['traces']) <= 40
+
+
+def test_kinetics_fit_of_a_scanning_run():
+    import fitting
+    import numpy as np
+    from notebook.instruments import spectra as sp_adapter  # noqa: F401  (sets up the reader path)
+    import spectra as sp
+    name = 'cinetica_malonabeet_def.BSK'
+    r = instruments.read_file(find(name), name)
+    pts = sorted((m['time'], sp.abs_at(r.arrays[f'x{m["i"]}'], r.arrays[f'y{m["i"]}'].astype(float), 520))
+                 for m in r.meta['traces'] if m['series'] == 'Sample2' and m['time'] is not None)
+    x, y = np.array([p[0] for p in pts]), np.array([p[1] for p in pts])
+    fit = fitting.fit('exp1', x, y)
+    assert fit.ok and fit.r2 > 0.9 and fit.derived()['t½'][0] > 0

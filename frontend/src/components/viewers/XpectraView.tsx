@@ -236,7 +236,7 @@ export default function XpectraView({ ds }: { ds: Dataset }) {
           </div>
           {tab === 'spectra' && fig && (shown.length ? <Chart data={fig.data} layout={fig.layout} height={430} grid onClickX={x => setLambda(Math.round(x * 2) / 2)} />
             : <div className="empty">Tick spectra in the list to show them.</div>)}
-          {tab === 'kinetics' && <Kinetics kin={kin} columns={columns} lambda={lambda} dark={dark} />}
+          {tab === 'kinetics' && <Kinetics kin={kin} columns={columns} lambda={lambda} dark={dark} datasetId={ds.id} />}
         </div>
       </div>
 
@@ -296,13 +296,38 @@ function SeriesRows({ name, ts, on, single, open, colour, visible, selected, inf
   )
 }
 
-function Kinetics({ kin, columns, lambda, dark }: { kin: { lines: any[]; rows: any[] } | null; columns: Column[]; lambda: number | null; dark: boolean }) {
+interface FitOut { series: string; error?: string; label?: string; equation?: string; params?: Record<string, [number, number]>; derived?: Record<string, [number, number]>
+  r2?: number; n?: number; summary?: string; curve?: { x: number[]; y: number[] } }
+
+function Kinetics({ kin, columns, lambda, dark, datasetId }: { kin: { lines: any[]; rows: any[] } | null; columns: Column[]; lambda: number | null; dark: boolean; datasetId: number }) {
   const colData = columns.map((c, n) => ({ x: c.x, y: c.y, name: c.name, type: 'scatter', mode: 'lines', line: { color: TAB10[n % 10], width: 1.5 } }))
+  const [model, setModel] = useState('exp1')
+  const [fits, setFits] = useState<FitOut[] | null>(null)
+  const [fitError, setFitError] = useState('')
+  const [fitting, setFitting] = useState(false)
+  useEffect(() => { setFits(null) }, [lambda])
+  async function runFit() {
+    setFitting(true); setFitError('')
+    try { setFits((await api.post<{ results: FitOut[] }>(`datasets/${datasetId}/fit/`, { model, nm: lambda })).results) }
+    catch (e) { setFitError((e as Error).message) } finally { setFitting(false) }
+  }
+  const curves = (fits || []).filter(f => f.curve).map(f => {
+    const line = kin?.lines.find(l => l.name === f.series)
+    return { x: f.curve!.x, y: f.curve!.y, name: `${f.series} fit`, type: 'scatter', mode: 'lines', line: { color: line?.line?.color || '#888', width: 1.6, dash: 'dash' }, hoverinfo: 'skip' }
+  })
   return (
     <>
       {lambda === null ? <div className="empty">Set the λ cursor to follow a wavelength in time.</div>
         : kin && kin.lines.length ? <>
-          <Chart data={kin.lines} height={360} grid layout={{
+          <div className="controls" style={{ margin: '.2rem 0 .3rem' }}>
+            <label className="inline">Fit <select value={model} onChange={e => setModel(e.target.value)}>
+              <option value="exp1">First order (exponential)</option><option value="exp1_0">First order, no offset</option>
+              <option value="exp2">Two exponentials</option><option value="second">Second order</option><option value="linear">Linear (zero order)</option>
+              <option value="abc">Consecutive (A → B → C)</option></select></label>
+            <button className="small primary" disabled={fitting} onClick={runFit}>{fitting ? 'Fitting…' : `Fit at ${lambda} nm`}</button>
+            <span className="muted small">Xpectra's fitting: the same models, starting values and errors.</span>
+          </div>
+          <Chart data={[...kin.lines, ...curves]} height={360} grid layout={{
             xaxis: { title: { text: 'Time (min)' } }, yaxis: { title: { text: `Value at ${lambda} nm` } }, showlegend: kin.lines.length > 1,
             legend: { x: 0.99, y: 0.99, xanchor: 'right', bgcolor: dark ? '#1B1C21' : '#fff', borderwidth: 1, bordercolor: dark ? '#3b3e48' : '#ccc' },
             margin: { l: 62, r: 18, t: 16, b: 46 }, hovermode: 'closest' }} />
@@ -313,13 +338,27 @@ function Kinetics({ kin, columns, lambda, dark }: { kin: { lines: any[]; rows: a
                 <td>{r.n}</td><td>{fmt(r.t0, 2)}</td><td>{fmt(r.t1, 2)}</td><td>{fmt(r.a, 4)}</td><td>{fmt(r.b, 4)}</td><td>{r.change === null ? '' : `${fmt(r.change, 1)} %`}</td></tr>
             ))}</tbody>
           </table>
+          {fitError && <p className="error small">{fitError}</p>}
+          {fits && (
+            <table className="list compact numbers" style={{ marginTop: '.5rem' }}>
+              <thead><tr><th>Series</th><th className="text">Model</th><th className="text">Parameters (± standard error)</th><th className="text">Half-life</th><th>R²</th><th>n</th></tr></thead>
+              <tbody>{fits.map(f => (
+                <tr key={f.series}><td className="text">{f.series}</td><td className="text">{f.error ? <span className="error">{f.error}</span> : f.label}</td>
+                  <td className="text mono small">{f.params && Object.entries(f.params).map(([k, [v, e]]) => `${k} = ${fmtSig(v)} ± ${fmtSig(e)}`).join('  ·  ')}</td>
+                  <td className="text">{f.derived && Object.entries(f.derived).filter(([k]) => k.startsWith('t½')).map(([k, [v, e]]) => `${k} = ${fmtSig(v)} ± ${fmtSig(e)} min`).join(', ')}</td>
+                  <td>{f.r2 != null ? f.r2.toFixed(4) : ''}</td><td>{f.n ?? ''}</td></tr>
+              ))}</tbody>
+            </table>
+          )}
         </> : <div className="empty small">No series with scan times to follow.</div>}
       {columns.length > 0 && <>
         <h3 className="rule-title" style={{ margin: '1rem 0 .4rem' }}>Time traces stored with the run</h3>
         <Chart data={colData} height={300} grid layout={{ xaxis: { title: { text: columns[0].time_header } }, yaxis: { title: { text: 'Value' } },
           showlegend: columns.length > 1, margin: { l: 62, r: 18, t: 16, b: 46 } }} />
       </>}
-      <p className="muted small">Fits (first order, half-lives) are in Xpectra's Analysis tab: open the raw file there.</p>
+      <p className="muted small">More (global fits, Arrhenius, pKa) in Xpectra's Analysis tab: open the raw file there.</p>
     </>
   )
 }
+
+const fmtSig = (v: number | null | undefined) => (v === null || v === undefined || !Number.isFinite(v) ? '?' : Math.abs(v) >= 1e4 || (Math.abs(v) < 1e-3 && v !== 0) ? v.toExponential(2) : Number(v.toPrecision(3)).toString())
