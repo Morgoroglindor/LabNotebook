@@ -194,6 +194,22 @@ and Docker with it, when no Windows program is attached to it, so keep a termina
 (`wsl -d Debian`). Stop the stack with `docker compose down` (the data stays in the Docker volumes);
 `docker compose down -v` also deletes the test data.
 
+### Letting others test it from this PC (same network, no outside service)
+
+People on the same Wi-Fi or router can open the notebook running here in Docker. As administrator:
+
+```
+powershell -ExecutionPolicy Bypass -File tools\lan\share.ps1
+```
+
+It writes this PC's address into `.env` (`LAN_ADDRESS`), starts the stack, forwards ports 80/443 from that address to
+Debian (where Docker runs), adds a firewall rule "Lab notebook (LAN test)" for the local network only, and keeps Debian
+running. It prints the address to send, e.g. `https://192.168.1.71`. Testers' browsers warn once about the
+certificate (Caddy makes it on this PC): "Advanced" → "Continue". Make each tester an account at `/admin/`.
+`tools\lan\unshare.ps1` undoes the forward, the rule and the keep-alive. Run `share.ps1` again after the PC gets a new
+address or restarts. The PC must stay on and awake. Networks that keep devices apart (many university and guest
+Wi-Fis, eduroam) block this; a home or lab router does not.
+
 **Backups**: `deploy/backup.sh` every night from cron (database + uploaded files, 14 days kept), then copy `backups/`
 off the server. Uploaded files can instead go to S3-compatible storage (`S3_*` in `.env`).
 

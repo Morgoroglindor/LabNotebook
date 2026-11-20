@@ -1,6 +1,11 @@
 # One address for everything: the browser app, /api (Django), /admin. Caddy gets and renews the HTTPS certificate
 # for $DOMAIN by itself (the domain's DNS must point at this server, ports 80 and 443 open).
-{$DOMAIN:localhost} {
+{
+	# browsers send no server name when opening an IP address (https://192.168.1.71): use the LAN address's certificate
+	default_sni {$LAN_ADDRESS:localhost}
+}
+
+(notebook) {
 	encode zstd gzip
 	request_body {
 		max_size 600MB
@@ -27,4 +32,15 @@
 		Referrer-Policy same-origin
 		-Server
 	}
+}
+
+{$DOMAIN:localhost} {
+	import notebook
+}
+
+# The PC's address on the local network (LAN_ADDRESS, set by tools/lan/share.ps1) so others on the same network can
+# test the notebook served from this PC. Caddy makes its own certificate for it: browsers warn once.
+{$LAN_ADDRESS:127.0.0.1} {
+	tls internal
+	import notebook
 }

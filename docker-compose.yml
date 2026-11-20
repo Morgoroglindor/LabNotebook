@@ -21,8 +21,8 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgres://labnotebook:${POSTGRES_PASSWORD}@db:5432/labnotebook
-      DJANGO_ALLOWED_HOSTS: ${DOMAIN},backend,localhost
-      DJANGO_CSRF_TRUSTED_ORIGINS: https://${DOMAIN}
+      DJANGO_ALLOWED_HOSTS: ${DOMAIN},backend,localhost,${LAN_ADDRESS:-127.0.0.1}
+      DJANGO_CSRF_TRUSTED_ORIGINS: https://${DOMAIN},https://${LAN_ADDRESS:-127.0.0.1}
       MEDIA_ROOT: /data/media
       BACKUP_DIR: /backups                 # read only: the Status page shows the last backup (deploy/backup.sh)
     volumes:
@@ -39,6 +39,7 @@ services:
     restart: unless-stopped
     environment:
       DOMAIN: ${DOMAIN}
+      LAN_ADDRESS: ${LAN_ADDRESS:-127.0.0.1}   # optional: this PC's address on the local network (tools/lan/share.ps1)
     ports:
       - "80:80"
       - "443:443"
