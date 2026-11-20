@@ -22,7 +22,7 @@ services:
     environment:
       DATABASE_URL: postgres://labnotebook:${POSTGRES_PASSWORD}@db:5432/labnotebook
       DJANGO_ALLOWED_HOSTS: ${DOMAIN},backend,localhost,${LAN_ADDRESS:-127.0.0.1}
-      DJANGO_CSRF_TRUSTED_ORIGINS: https://${DOMAIN},https://${LAN_ADDRESS:-127.0.0.1}
+      DJANGO_CSRF_TRUSTED_ORIGINS: https://${DOMAIN},https://${LAN_ADDRESS:-127.0.0.1},${TUNNEL_ORIGIN:-https://localhost}
       MEDIA_ROOT: /data/media
       BACKUP_DIR: /backups                 # read only: the Status page shows the last backup (deploy/backup.sh)
     volumes:
@@ -48,6 +48,17 @@ services:
       - caddy_config:/config
     depends_on:
       - backend
+
+  # Optional: a temporary public link (https://<words>.trycloudflare.com) to this notebook through a Cloudflare quick
+  # tunnel, for testers on other networks; no account, no router changes. Started and stopped by tools/lan/tunnel.ps1
+  # (docker compose --profile tunnel ...). Each start gives a new link.
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    profiles: [tunnel]
+    restart: "no"
+    command: tunnel --no-autoupdate --url https://web:443 --http-host-header localhost --origin-server-name localhost --no-tls-verify
+    depends_on:
+      - web
 
 volumes:
   pgdata:

@@ -216,6 +216,23 @@ certificate (Caddy makes it on this PC): "Advanced" → "Continue". Make each te
 address or restarts. The PC must stay on and awake. Networks that keep devices apart (many university and guest
 Wi-Fis, eduroam) block this; a home or lab router does not.
 
+### Letting someone on another network test it from this PC (a temporary public link)
+
+This PC's internet connection is behind the provider's CGNAT (no public address of its own), so nothing from outside
+can reach it directly and router port forwarding cannot work. A Cloudflare quick tunnel gets around that: free, no
+account, nothing installed on Windows (it is the `tunnel` container in `docker-compose.yml`, profile `tunnel`), no
+administrator rights, and a real certificate (no browser warning):
+
+```
+powershell -ExecutionPolicy Bypass -File tools\lan\tunnel.ps1
+```
+
+It starts the stack and the tunnel, reads the link from the tunnel's log (`https://<words>.trycloudflare.com`), writes
+it into `.env` (`TUNNEL_ORIGIN`, so logins and saves through it are accepted) and prints it. **Each start gives a new
+link.** `tools\lan\tunnel-stop.ps1` closes it. While it runs anyone with the link reaches the login page: make each
+tester their own account, and close the link when testing is over. Uploads through the link are limited to 100 MB per
+file (Cloudflare). The PC must stay on and awake.
+
 **Backups**: `deploy/backup.sh` every night from cron (database + uploaded files, 14 days kept), then copy `backups/`
 off the server. Uploaded files can instead go to S3-compatible storage (`S3_*` in `.env`).
 
