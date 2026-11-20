@@ -24,8 +24,10 @@ services:
       DJANGO_ALLOWED_HOSTS: ${DOMAIN},backend,localhost
       DJANGO_CSRF_TRUSTED_ORIGINS: https://${DOMAIN}
       MEDIA_ROOT: /data/media
+      BACKUP_DIR: /backups                 # read only: the Status page shows the last backup (deploy/backup.sh)
     volumes:
       - media:/data/media
+      - ./backups:/backups:ro
     depends_on:
       db:
         condition: service_healthy
