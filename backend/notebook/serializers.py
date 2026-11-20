@@ -2,7 +2,7 @@ from django.contrib.auth import get_user_model
 from django.db.models import Count
 from rest_framework import serializers
 
-from .models import Dataset, Experiment, ExperimentVersion, Membership, Project, Sample
+from .models import Addendum, Attachment, AuditEvent, Dataset, Experiment, ExperimentVersion, Membership, Project, Sample
 
 User = get_user_model()
 
@@ -73,23 +73,52 @@ class SampleSerializer(serializers.ModelSerializer):
 class ExperimentListSerializer(serializers.ModelSerializer):
     code = serializers.CharField(read_only=True)
     created_by = UserSerializer(read_only=True)
+    signed_by = UserSerializer(read_only=True)
+    witnessed_by = UserSerializer(read_only=True)
+    locked = serializers.BooleanField(read_only=True)
+    sample_count = serializers.IntegerField(read_only=True, default=0)
+    attachment_count = serializers.IntegerField(read_only=True, default=0)
 
     class Meta:
         model = Experiment
         fields = ['id', 'code', 'project', 'number', 'title', 'status', 'version', 'created_by', 'created_at',
-                  'updated_at']
+                  'updated_at', 'signed_by', 'signed_at', 'witnessed_by', 'witnessed_at', 'locked', 'sample_count',
+                  'attachment_count']
+        read_only_fields = ['signed_at', 'witnessed_at']
+
+
+class AttachmentSerializer(serializers.ModelSerializer):
+    uploaded_by = UserSerializer(read_only=True)
+    is_image = serializers.BooleanField(read_only=True)
+
+    class Meta:
+        model = Attachment
+        fields = ['id', 'experiment', 'original_name', 'content_type', 'size', 'sha256', 'is_image', 'uploaded_by',
+                  'uploaded_at']
+        read_only_fields = fields
+
+
+class AddendumSerializer(serializers.ModelSerializer):
+    author = UserSerializer(read_only=True)
+
+    class Meta:
+        model = Addendum
+        fields = ['id', 'body', 'author', 'created_at']
+        read_only_fields = fields
 
 
 class ExperimentSerializer(ExperimentListSerializer):
     samples = serializers.SerializerMethodField()
+    attachments = AttachmentSerializer(many=True, read_only=True)
+    addenda = AddendumSerializer(many=True, read_only=True)
     project_code = serializers.CharField(source='project.code', read_only=True)
     base_version = serializers.IntegerField(write_only=True, required=False,
                                             help_text='The version the edit started from; a newer one means a conflict')
 
     class Meta(ExperimentListSerializer.Meta):
         fields = ExperimentListSerializer.Meta.fields + ['project_code', 'body', 'drawing', 'smiles', 'inchikeys', 'stoich',
-                                                         'samples', 'base_version']
-        read_only_fields = ['number', 'version', 'created_at', 'updated_at']
+                                                         'samples', 'attachments', 'addenda', 'base_version']
+        read_only_fields = ['number', 'version', 'created_at', 'updated_at', 'signed_at', 'witnessed_at']
 
     def get_samples(self, exp):
         qs = exp.samples.select_related('project', 'experiment__project').annotate(dataset_count=Count('datasets'))
@@ -101,7 +130,8 @@ class ExperimentVersionSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = ExperimentVersion
-        fields = ['id', 'version', 'title', 'status', 'body', 'drawing', 'smiles', 'stoich', 'saved_by', 'saved_at']
+        fields = ['id', 'version', 'title', 'status', 'body', 'drawing', 'smiles', 'stoich', 'saved_by', 'saved_at',
+                  'changes']
 
 
 class DatasetListSerializer(serializers.ModelSerializer):
@@ -120,3 +150,26 @@ class DatasetSerializer(DatasetListSerializer):
     class Meta(DatasetListSerializer.Meta):
         fields = DatasetListSerializer.Meta.fields + ['preview']
         read_only_fields = fields
+
+
+class AuditEventSerializer(serializers.ModelSerializer):
+    """One line of the history, with the codes of what it concerns (so it reads without more requests)."""
+    user = UserSerializer(read_only=True)
+    experiment_code = serializers.SerializerMethodField()
+    sample_code = serializers.SerializerMethodField()
+    dataset_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = AuditEvent
+        fields = ['id', 'at', 'user', 'action', 'experiment', 'experiment_code', 'sample', 'sample_code', 'dataset',
+                  'dataset_name', 'attachment', 'version', 'detail']
+        read_only_fields = fields
+
+    def get_experiment_code(self, e):
+        return e.experiment.code if e.experiment_id else None
+
+    def get_sample_code(self, e):
+        return e.sample.code if e.sample_id else None
+
+    def get_dataset_name(self, e):
+        return e.dataset.original_name if e.dataset_id else None

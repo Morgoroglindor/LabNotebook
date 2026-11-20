@@ -1,7 +1,7 @@
 """The admin site (/admin/) is where a lab administrator creates accounts and fixes things by hand."""
 from django.contrib import admin
 
-from .models import Dataset, Experiment, ExperimentVersion, Membership, Project, Sample
+from .models import Addendum, Attachment, AuditEvent, Dataset, Experiment, ExperimentVersion, Membership, Project, Sample
 
 
 class MembershipInline(admin.TabularInline):
@@ -60,3 +60,33 @@ class DatasetAdmin(admin.ModelAdmin):
     list_filter = ['technique', 'status']
     search_fields = ['original_name', 'sha256']
     readonly_fields = ['sha256', 'size', 'reader', 'uploaded_by', 'uploaded_at']
+
+
+class ReadOnlyAdmin(admin.ModelAdmin):
+    """Records that are never changed or deleted by hand: shown, nothing else."""
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(AuditEvent)
+class AuditEventAdmin(ReadOnlyAdmin):
+    list_display = ['at', 'user', 'action', 'project', 'experiment', 'sample', 'dataset', 'version']
+    list_filter = ['action', 'project']
+    search_fields = ['action', 'detail']
+
+
+@admin.register(Attachment)
+class AttachmentAdmin(ReadOnlyAdmin):
+    list_display = ['original_name', 'experiment', 'size', 'uploaded_by', 'uploaded_at']
+    search_fields = ['original_name', 'sha256']
+
+
+@admin.register(Addendum)
+class AddendumAdmin(ReadOnlyAdmin):
+    list_display = ['experiment', 'author', 'created_at']

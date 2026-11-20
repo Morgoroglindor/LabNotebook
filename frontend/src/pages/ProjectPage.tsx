@@ -1,9 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import StructureSearch from '../components/StructureSearch'
-import { api, canWrite, formatDate, type ExperimentListItem, type Member, type Project, type Role, type Sample, type User } from '../api'
+import { api, canWrite, formatDate, longDay, timeOf, type AuditEvent, type ExperimentListItem, type Member, type Project, type Role, type Sample,
+  type User } from '../api'
+import { eventLine } from '../components/HistoryPanel'
 
-type Tab = 'experiments' | 'samples' | 'structures' | 'members'
+type Tab = 'experiments' | 'samples' | 'structures' | 'history' | 'members'
 
 export default function ProjectPage() {
   const { id } = useParams()
@@ -11,19 +13,21 @@ export default function ProjectPage() {
   const [project, setProject] = useState<Project | null>(null)
   const [tab, setTab] = useState<Tab>('experiments')
   const [error, setError] = useState('')
-  const [newTitle, setNewTitle] = useState<string | null>(null)
+  const [creating, setCreating] = useState(false)
 
   useEffect(() => { api.get<Project>(`projects/${id}/`).then(setProject).catch(e => setError(e.message)) }, [id])
   if (error) return <div className="page"><p className="error">{error}</p></div>
   if (!project) return <div className="page muted">Loading…</div>
   const write = canWrite(project.my_role)
 
-  async function newExperiment(e: FormEvent) {
-    e.preventDefault()
+  async function newEntry() {
+    setCreating(true)
     try {
-      const x = await api.post<{ id: number }>('experiments/', { project: project!.id, title: newTitle })
+      // "Experiment of <today>" with the notebook sections; the title is changed on the page
+      const day = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })   // the user's own date
+      const x = await api.post<{ id: number }>('experiments/', { project: project!.id, title: `Experiment of ${day}` })
       navigate(`/e/${x.id}`)
-    } catch (err) { setError((err as Error).message) }
+    } catch (err) { setError((err as Error).message); setCreating(false) }
   }
 
   return (
@@ -32,33 +36,31 @@ export default function ProjectPage() {
       <div className="page-head">
         <h1><span className="code" style={{ marginRight: '.5rem' }}>{project.code}</span>{project.name}</h1>
         <span className="chip">{project.my_role}</span>
-        {write && tab === 'experiments' && newTitle === null && <button className="primary" onClick={() => setNewTitle('')}>＋ New experiment</button>}
+        {write && <button className="primary" disabled={creating} onClick={newEntry} title="A new page dated today; give it a title there">
+          ＋ New entry for today</button>}
       </div>
-      {newTitle !== null && tab === 'experiments' && (
-        <form className="card row-form" onSubmit={newExperiment}>
-          <label className="grow">Title of the new experiment
-            <input autoFocus value={newTitle} onChange={e => setNewTitle(e.target.value)} placeholder="Synthesis of betanin methyl ester" /></label>
-          <button type="submit" className="primary" disabled={!newTitle.trim()}>Create</button>
-          <button type="button" className="ghost" onClick={() => setNewTitle(null)}>Cancel</button>
-        </form>
-      )}
+      {project.description && <p className="muted" style={{ marginTop: 0 }}>{project.description}</p>}
       <nav className="tabs">
-        {([['experiments', `Experiments (${project.experiment_count})`], ['samples', `Samples (${project.sample_count})`],
-          ['structures', 'Structure search'], ['members', 'Members']] as [Tab, string][]).map(([t, label]) => (
+        {([['experiments', `Notebook (${project.experiment_count})`], ['samples', `Samples (${project.sample_count})`],
+          ['structures', 'Structure search'], ['history', 'History'], ['members', 'Members']] as [Tab, string][]).map(([t, label]) => (
           <button key={t} className={tab === t ? 'tab active' : 'tab'} onClick={() => setTab(t)}>{label}</button>
         ))}
       </nav>
-      {tab === 'experiments' && <Experiments project={project} />}
+      {tab === 'experiments' && <Notebook project={project} />}
       {tab === 'samples' && <Samples project={project} write={write} />}
       {tab === 'structures' && <StructureSearch projectId={project.id} />}
+      {tab === 'history' && <ProjectHistory project={project} />}
       {tab === 'members' && <Members project={project} />}
     </div>
   )
 }
 
-function Experiments({ project }: { project: Project }) {
+/** The project's entries as the pages of a notebook: grouped by month and by the day each was started, newest first. */
+function Notebook({ project }: { project: Project }) {
   const [items, setItems] = useState<ExperimentListItem[] | null>(null)
   const [q, setQ] = useState('')
+  const [status, setStatus] = useState('')
+  const [who, setWho] = useState('')
   useEffect(() => {
     const t = setTimeout(() => {
       api.get<ExperimentListItem[]>(`experiments/?project=${project.id}&q=${encodeURIComponent(q)}`).then(setItems)
@@ -66,26 +68,96 @@ function Experiments({ project }: { project: Project }) {
     return () => clearTimeout(t)
   }, [project.id, q])
 
+  const people = [...new Map((items || []).map(e => [e.created_by.id, e.created_by])).values()]
+  const shown = (items || []).filter(e => (!status || (status === 'signed' ? e.locked : e.status === status && !e.locked)) && (!who || String(e.created_by.id) === who))
+  const months = new Map<string, Map<string, ExperimentListItem[]>>()
+  // days newest first; the pages of one day in their order, as in the notebook
+  const ordered = [...shown].sort((a, b) => new Date(b.created_at).toDateString() === new Date(a.created_at).toDateString()
+    ? a.number - b.number : +new Date(b.created_at) - +new Date(a.created_at))
+  for (const e of ordered) {
+    const d = new Date(e.created_at)
+    const m = d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+    const day = d.toDateString()
+    if (!months.has(m)) months.set(m, new Map())
+    const days = months.get(m)!
+    days.set(day, [...(days.get(day) || []), e])
+  }
+  const todayKey = new Date().toDateString()
+  const yesterdayKey = new Date(Date.now() - 864e5).toDateString()
+
   return (
     <>
-      <input className="search" placeholder="Search titles, SMILES or InChIKeys…" value={q} onChange={e => setQ(e.target.value)} />
-      {items === null ? <p className="muted">Loading…</p> : items.length === 0 ? <div className="empty"><div className="big">🧪</div>No experiments{q ? ' match' : ' yet'}.</div> : (
-        <table className="list">
-          <thead><tr><th>Code</th><th>Title</th><th>Status</th><th>By</th><th>Last change</th></tr></thead>
-          <tbody>
-            {items.map(e => (
-              <tr key={e.id}>
-                <td><Link to={`/e/${e.id}`} className="code">{e.code}</Link></td>
-                <td><Link to={`/e/${e.id}`}>{e.title}</Link></td>
-                <td><span className={`status ${e.status}`}>{e.status}</span></td>
-                <td>{e.created_by.name}</td>
-                <td className="muted">{formatDate(e.updated_at)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="filters">
+        <input className="search" placeholder="Search titles, SMILES or InChIKeys…" value={q} onChange={e => setQ(e.target.value)} />
+        <select value={status} onChange={e => setStatus(e.target.value)}>
+          <option value="">Any status</option><option value="draft">Draft</option><option value="ongoing">Ongoing</option>
+          <option value="done">Done (not signed)</option><option value="signed">Signed</option>
+        </select>
+        <select value={who} onChange={e => setWho(e.target.value)}>
+          <option value="">Anyone</option>{people.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
+        </select>
+      </div>
+      {items === null ? <p className="muted">Loading…</p> : shown.length === 0 ? <div className="empty"><div className="big">📓</div>No entries{q || status || who ? ' match' : ' yet: start one with “New entry for today”'}.</div> : (
+        [...months.entries()].map(([month, days]) => (
+          <div key={month} className="tl-month">
+            <h3 className="tl-month-title">{month}</h3>
+            {[...days.entries()].map(([day, entries]) => {
+              const d = new Date(entries[0].created_at)
+              return (
+                <div key={day} className="tl-day">
+                  <div className="tl-date">
+                    <div className="tl-dnum">{d.getDate()}</div>
+                    <div className="tl-dname">{day === todayKey ? 'Today' : day === yesterdayKey ? 'Yesterday' : d.toLocaleDateString(undefined, { weekday: 'short' })}</div>
+                  </div>
+                  <div className="tl-entries">
+                    {entries.map(e => (
+                      <Link key={e.id} to={`/e/${e.id}`} className="tl-entry">
+                        <div className="tl-line1"><span className="code">{e.code}</span><span className="tl-title">{e.title}</span></div>
+                        <div className="tl-line2">
+                          <span>{e.created_by.name}</span>
+                          <span className={`status ${e.status}`}>{e.status}</span>
+                          {e.locked && <span className="chip accent">✍ signed{e.witnessed_by ? ' · witnessed' : ''}</span>}
+                          {e.sample_count > 0 && <span>🧪 {e.sample_count}</span>}
+                          {e.attachment_count > 0 && <span>📎 {e.attachment_count}</span>}
+                          <span className="muted">v{e.version} · changed {formatDate(e.updated_at)}</span>
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        ))
       )}
     </>
+  )
+}
+
+/** Everything that happened in the project, by day. */
+function ProjectHistory({ project }: { project: Project }) {
+  const [events, setEvents] = useState<AuditEvent[] | null>(null)
+  useEffect(() => { api.get<AuditEvent[]>(`projects/${project.id}/history/`).then(setEvents) }, [project.id])
+  if (!events) return <p className="muted">Loading…</p>
+  const days = new Map<string, AuditEvent[]>()
+  events.forEach(e => { const k = new Date(e.at).toDateString(); days.set(k, [...(days.get(k) || []), e]) })
+  return (
+    <div className="card">
+      <p className="muted small" style={{ marginTop: 0 }}>Every action in the project, newest first (the last 200). Nothing here can be edited or deleted.</p>
+      {[...days.entries()].map(([day, evs]) => (
+        <div key={day} className="history-day">
+          <div className="history-date">{longDay(evs[0].at)}</div>
+          <ul className="history">
+            {evs.map(e => (
+              <li key={e.id}>
+                <span className="when">{timeOf(e.at)}</span><span className="dot">•</span>
+                <div className="what">{eventLine(e, true)}{e.experiment && <> · <Link to={`/e/${e.experiment}`}>open</Link></>}</div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
   )
 }
 

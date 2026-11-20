@@ -90,18 +90,89 @@ def test_experiment_numbers_codes_and_versions(project, ana):
     assert e1['version'] == 1
     body = {'type': 'doc', 'content': [{'type': 'paragraph', 'content': [{'type': 'text', 'text': 'Beets, 50 g'}]}]}
     r = c.patch(f'/api/experiments/{e1["id"]}/', {'body': body, 'base_version': 1}, format='json')
-    assert r.status_code == 200
-    assert r.data['version'] == 1                     # same person within minutes: folded into the same version
-    exp = Experiment.objects.get(pk=e1['id'])
-    v = exp.versions.get(version=1)
-    v.saved_at = v.saved_at.replace(year=2000)
-    v.save()
-    r = c.patch(f'/api/experiments/{e1["id"]}/', {'title': 'Betanin extraction (MeOH)', 'base_version': 1}, format='json')
-    assert r.data['version'] == 2
+    assert r.data['version'] == 2                      # every save is a version of its own
+    r = c.patch(f'/api/experiments/{e1["id"]}/', {'title': 'Betanin extraction (MeOH)', 'base_version': 2}, format='json')
+    assert r.data['version'] == 3
+    r = c.patch(f'/api/experiments/{e1["id"]}/', {'title': 'Betanin extraction (MeOH)', 'base_version': 3}, format='json')
+    assert r.data['version'] == 3                      # nothing changed: no new version
     versions = c.get(f'/api/experiments/{e1["id"]}/versions/').data
-    assert [v['version'] for v in versions] == [2, 1]
-    old = c.get(f'/api/experiments/{e1["id"]}/versions/?version=1').data
+    assert [(v['version'], v['changes']) for v in versions] == [(3, ['title']), (2, ['body']), (1, [])]
+    old = c.get(f'/api/experiments/{e1["id"]}/versions/?version=2').data
     assert old['title'] == 'Betanin extraction' and old['body'] == body
+
+
+def test_new_entry_is_of_its_day_with_the_notebook_sections(project, ana):
+    from django.utils import timezone
+    e = client_for(ana).post('/api/experiments/', {'project': project.id}, format='json').data
+    assert e['title'] == f'Experiment of {timezone.localdate():%d %b %Y}'.lstrip('0')
+    heads = [n['content'][0]['text'] for n in e['body']['content'] if n['type'] == 'heading']
+    assert heads == ['Aim', 'Materials and methods', 'Procedure and observations', 'Results', 'Conclusion']
+
+
+def test_history_records_every_change_with_from_and_to(project, ana):
+    c = client_for(ana)
+    e = c.post('/api/experiments/', {'project': project.id, 'title': 'First title'}, format='json').data
+    c.patch(f'/api/experiments/{e["id"]}/', {'title': 'Second title', 'status': 'ongoing', 'base_version': 1}, format='json')
+    s = c.post('/api/samples/', {'project': project.id, 'experiment': e['id'], 'name': 'crude'}, format='json').data
+    c.patch(f'/api/samples/{s["id"]}/', {'name': 'crude, dried'}, format='json')
+    upload(c, s['id'], spectrum_csv())
+    h = c.get(f'/api/experiments/{e["id"]}/history/').data
+    got = [(x['action'], x['detail'].get('from'), x['detail'].get('to')) for x in reversed(h)]
+    assert got == [('entry created', None, None), ('title changed', 'First title', 'Second title'),
+                   ('status changed', 'draft', 'ongoing'), ('sample created', None, None),
+                   ('sample name changed', 'crude', 'crude, dried'), ('data file uploaded', None, None)]
+    assert h[0]['sample_code'] == 'AB-001-1' and h[0]['user']['username'] == 'ana'
+    assert {x['version'] for x in h if x['action'].endswith('changed') and x['sample'] is None} == {2}
+
+
+def test_audit_events_can_not_be_changed_or_deleted(project, ana):
+    from notebook.models import AuditEvent
+    client_for(ana).post('/api/experiments/', {'project': project.id}, format='json')
+    ev = AuditEvent.objects.first()
+    ev.action = 'forged'
+    with pytest.raises(ValueError):
+        ev.save()
+    with pytest.raises(ValueError):
+        ev.delete()
+
+
+def test_sign_locks_the_entry_then_witness_and_addenda(project, ana, bruno):
+    c, b = client_for(ana), client_for(bruno)
+    c.post(f'/api/projects/{project.id}/members/', {'username': 'bruno', 'role': 'member'}, format='json')
+    e = c.post('/api/experiments/', {'project': project.id, 'title': 'To sign'}, format='json').data
+    url = f'/api/experiments/{e["id"]}'
+    assert b.post(f'{url}/sign/', {'password': 'a-long-password-2'}, format='json').status_code == 403   # not the author
+    assert c.post(f'{url}/sign/', {'password': 'wrong'}, format='json').status_code == 400
+    r = c.post(f'{url}/sign/', {'password': 'a-long-password-1'}, format='json')
+    assert r.status_code == 200 and r.data['locked'] and r.data['status'] == 'done'
+    assert c.patch(f'{url}/', {'title': 'changed after signing'}, format='json').status_code == 403
+    assert c.post(f'{url}/witness/', {'password': 'a-long-password-1'}, format='json').status_code == 403  # the author
+    r = b.post(f'{url}/witness/', {'password': 'a-long-password-2'}, format='json')
+    assert r.status_code == 200 and r.data['witnessed_by']['username'] == 'bruno'
+    note = {'type': 'doc', 'content': [{'type': 'paragraph', 'content': [{'type': 'text', 'text': 'Yield re-weighed: 182 mg'}]}]}
+    assert c.post(f'{url}/addenda/', {'body': note}, format='json').status_code == 201
+    got = c.get(f'{url}/').data
+    assert got['title'] == 'To sign' and len(got['addenda']) == 1 and got['addenda'][0]['author']['username'] == 'ana'
+    actions = [x['action'] for x in c.get(f'{url}/history/').data]
+    assert actions[:3] == ['addendum added', 'witnessed', 'signed']
+
+
+def test_attachment_in_the_text_is_traced(project, ana):
+    c = client_for(ana)
+    e = c.post('/api/experiments/', {'project': project.id, 'title': 'TLC'}, format='json').data
+    f = io.BytesIO(b'\x89PNG\r\n\x1a\n fake image')
+    f.name = 'tlc_plate.png'
+    a = c.post('/api/attachments/', {'experiment': e['id'], 'file': f}, format='multipart').data
+    assert a['original_name'] == 'tlc_plate.png' and a['is_image']
+    body = {'type': 'doc', 'content': [{'type': 'fileEmbed', 'attrs': {'id': a['id']}}]}
+    c.patch(f'/api/experiments/{e["id"]}/', {'body': body, 'base_version': 1}, format='json')
+    c.patch(f'/api/experiments/{e["id"]}/', {'body': {'type': 'doc', 'content': []}, 'base_version': 2}, format='json')
+    actions = [x['action'] for x in reversed(c.get(f'/api/experiments/{e["id"]}/history/').data)]
+    assert actions == ['entry created', 'file attached', 'text edited', 'file placed in text', 'text edited',
+                       'file taken out of text']
+    r = c.get(f'/api/attachments/{a["id"]}/download/')
+    assert r.status_code == 200 and 'inline' in r['Content-Disposition']   # images show in the page
+    assert c.get(f'/api/experiments/{e["id"]}/').data['attachments'][0]['id'] == a['id']   # the file itself stays
 
 
 def test_conflict_when_someone_else_saved(project, ana, bruno):
@@ -220,7 +291,7 @@ def test_stoichiometry_is_kept_in_versions(project, ana):
     grid = {'LFQSCWFLJHTTHZ-UHFFFAOYSA-N': {'mass': 0.25, 'limiting': True}}
     r = c.patch(f'/api/experiments/{e["id"]}/', {'stoich': grid, 'base_version': 1}, format='json')
     assert r.data['stoich'] == grid
-    assert c.get(f'/api/experiments/{e["id"]}/versions/?version=1').data['stoich'] == grid
+    assert c.get(f'/api/experiments/{e["id"]}/versions/?version=2').data['stoich'] == grid
 
 
 def test_structures_for_search(project, ana):

@@ -14,13 +14,24 @@ export interface Sample {
 export interface ExperimentListItem {
   id: number; code: string; project: number; number: number; title: string; status: 'draft' | 'ongoing' | 'done'
   version: number; created_by: User; created_at: string; updated_at: string
+  signed_by: User | null; signed_at: string | null; witnessed_by: User | null; witnessed_at: string | null; locked: boolean
+  sample_count: number; attachment_count: number
+}
+export interface Attachment { id: number; experiment: number; original_name: string; content_type: string; size: number
+  sha256: string; is_image: boolean; uploaded_by: User; uploaded_at: string }
+export interface Addendum { id: number; body: Record<string, unknown>; author: User; created_at: string }
+export interface AuditEvent {
+  id: number; at: string; user: User | null; action: string; experiment: number | null; experiment_code: string | null
+  sample: number | null; sample_code: string | null; dataset: number | null; dataset_name: string | null
+  attachment: number | null; version: number | null; detail: Record<string, any>
 }
 export interface Molecule { smiles: string; inchikey: string; formula: string; exact: number; mw: number; role: 'reactant' | 'product' | null }
 export interface Experiment extends ExperimentListItem {
   project_code: string; body: Record<string, unknown>; drawing: Record<string, unknown> | null
   smiles: string; inchikeys: string; stoich: Record<string, Record<string, number | boolean>>; samples: Sample[]
+  attachments: Attachment[]; addenda: Addendum[]
 }
-export interface VersionItem { version: number; title: string; saved_at: string; saved_by: User | null }
+export interface VersionItem { version: number; title: string; saved_at: string; saved_by: User | null; changes: string[] }
 export interface Plot {
   id: string; title: string; xlabel: string; ylabel: string; note?: string
   traces: { name: string; x: (number | null)[]; y: (number | null)[] }[]
@@ -90,4 +101,36 @@ export function formatSize(n: number) {
 export function formulaText(f: string) {
   const sub = '₀₁₂₃₄₅₆₇₈₉'
   return f.replace(/([A-Za-z)\]])(\d+)/g, (_m, a: string, d: string) => a + [...d].map(c => sub[Number(c)]).join(''))
+}
+
+/** "Wednesday, 19 November 2026" */
+export function longDay(s: string | Date) {
+  return new Date(s).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+}
+
+export function timeOf(s: string) {
+  return new Date(s).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+}
+
+/** The words of an editor document, for comparing versions: headings, paragraphs, table cells, and the files, data
+ *  and dates placed in it as [file: name] / [data: name] / [date: …]. One line per block. */
+export function plainText(doc: any): string {
+  const lines: string[] = []
+  const inline = (n: any): string => n.type === 'text' ? (n.marks?.some((m: any) => m.type === 'strike') ? `~~${n.text}~~` : n.text)
+    : n.type === 'hardBreak' ? ' ' : (n.content || []).map(inline).join('')
+  const walk = (n: any, prefix = '') => {
+    if (!n) return
+    switch (n.type) {
+      case 'heading': lines.push(`${'#'.repeat(n.attrs?.level || 2)} ${inline(n)}`); return
+      case 'paragraph': lines.push(prefix + inline(n)); return
+      case 'fileEmbed': lines.push(`[file: ${n.attrs?.name}]`); return
+      case 'datasetEmbed': lines.push(`[data: ${n.attrs?.name}]`); return
+      case 'dateStamp': lines.push(`[date: ${longDay(n.attrs?.date)}${n.attrs?.author ? ` · ${n.attrs.author}` : ''}]`); return
+      case 'tableRow': lines.push('| ' + (n.content || []).map((c: any) => (c.content || []).map(inline).join(' ')).join(' | ') + ' |'); return
+      case 'listItem': (n.content || []).forEach((c: any) => walk(c, prefix || '• ')); return
+      default: (n.content || []).forEach((c: any) => walk(c, prefix))
+    }
+  }
+  walk(doc)
+  return lines.filter((l, i) => l.trim() || (i > 0 && lines[i - 1].trim())).join('\n')
 }

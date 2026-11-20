@@ -82,7 +82,8 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 LANGUAGE_CODE = 'en-us'
-TIME_ZONE = os.environ.get('DJANGO_TIME_ZONE', 'UTC')
+# The lab's time zone: decides the day of an entry and of each signature (the server's clock is UTC).
+TIME_ZONE = os.environ.get('DJANGO_TIME_ZONE', 'America/Sao_Paulo')
 USE_I18N = True
 USE_TZ = True
 

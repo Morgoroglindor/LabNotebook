@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useId, useMemo } from 'react'
 import { formulaText, type Molecule } from '../api'
 import { compute, display, kindOf, PRODUCT_INPUTS, PRODUCT_ROWS, REACTANT_INPUTS, REACTANT_ROWS, parse, type Column, type Grid } from '../stoich'
 
@@ -9,6 +9,8 @@ export default function StoichTable({ molecules, grid, onChange, editable }: {
 }) {
   const reac = molecules.filter(m => m.role === 'reactant'), prod = molecules.filter(m => m.role === 'product')
   const out = useMemo(() => compute(reac, prod, grid), [molecules, grid])   // eslint-disable-line react-hooks/exhaustive-deps
+  const group = useId()                                    // radio group of this table only
+  const lim = out.reactants.find(c => c.cells.limiting?.value === true)
   if (!molecules.some(m => m.role)) return (
     <p className="muted small">Draw a reaction arrow in the structure editor: the structures before it (and above / below it) become
       reactants, those after it products, and their table appears here.</p>
@@ -35,7 +37,7 @@ export default function StoichTable({ molecules, grid, onChange, editable }: {
               const cell = c.cells[row]
               const [text, unit] = display(row, cell)
               if (row === 'limiting') return (
-                <td key={c.key}><input type="radio" name="limiting" checked={cell?.value === true} disabled={!editable}
+                <td key={c.key}><input type="radio" name={`limiting-${group}`} checked={cell?.value === true} disabled={!editable}
                   onChange={() => set(c.key, 'limiting', true)} style={{ width: 'auto' }} /></td>)
               if (!inputs.includes(row) || !editable) return <td key={c.key} className="calc">{text} {unit}</td>
               return (
@@ -59,6 +61,10 @@ export default function StoichTable({ molecules, grid, onChange, editable }: {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '.7rem' }}>
+      {lim && out.limitingMoles === null && (
+        <p className="note small" style={{ margin: 0 }}>The limiting reagent ({formulaText(lim.mol.formula)}) has no amount yet: type its mass, volume
+          (with molarity or density) or moles, and everything else is calculated from it.</p>
+      )}
       {table('Reactants', out.reactants, REACTANT_ROWS, REACTANT_INPUTS)}
       {table('Products', out.products, PRODUCT_ROWS, PRODUCT_INPUTS)}
       <p className="muted small" style={{ margin: 0 }}>Bold: typed · grey: calculated, as in Kekulex. Type with units (250 mg, 1.2 mmol, 0.5 mL, 2 M, 98 %); empty a cell to calculate it again.</p>

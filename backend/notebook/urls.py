@@ -8,6 +8,7 @@ router.register('projects', views.ProjectViewSet, basename='project')
 router.register('experiments', views.ExperimentViewSet, basename='experiment')
 router.register('samples', views.SampleViewSet, basename='sample')
 router.register('datasets', views.DatasetViewSet, basename='dataset')
+router.register('attachments', views.AttachmentViewSet, basename='attachment')
 
 urlpatterns = [
     path('auth/me/', views.me),

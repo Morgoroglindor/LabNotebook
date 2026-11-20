@@ -1,39 +1,67 @@
-import type { JSONContent } from '@tiptap/react'
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import type { Editor, JSONContent } from '@tiptap/react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { api, ApiError, canWrite, formatDate, formulaText, type Experiment, type Molecule, type Project, type Sample, type VersionItem } from '../api'
+import { api, ApiError, canWrite, formatSize, formulaText, longDay, timeOf, type AuditEvent, type Dataset, type Experiment,
+  type Molecule, type Project, type Sample } from '../api'
+import { useAuth } from '../auth'
+import HistoryPanel, { eventLine } from '../components/HistoryPanel'
 import KekulexFrame from '../components/KekulexFrame'
 import RichText from '../components/RichText'
 import StoichTable from '../components/StoichTable'
+import { hasStampFor, outlineOf, type OutlineItem } from '../editor/nodes'
 import type { Grid } from '../stoich'
 
+// One entry, laid out as a page of a lab notebook: the day it was started (fixed; the title can change), the page
+// number, the author, the sections, and the signature lines at the foot. The side panel holds the outline (headings,
+// dates, files), the signatures, the files of the entry, and the last changes (the full history opens from there).
+
 type SaveState = 'saved' | 'unsaved' | 'saving' | 'error' | 'conflict'
-const AUTOSAVE_MS = 2000
+const AUTOSAVE_MS = 3000
+
+function embeddedIds(doc: any, type: string) {
+  const ids = new Set<number>()
+  const walk = (n: any) => { if (!n) return; if (n.type === type && n.attrs?.id != null) ids.add(Number(n.attrs.id)); (n.content || []).forEach(walk) }
+  walk(doc)
+  return ids
+}
 
 export default function ExperimentPage() {
   const { id } = useParams()
+  const { user } = useAuth()
   const [exp, setExp] = useState<Experiment | null>(null)
   const [project, setProject] = useState<Project | null>(null)
+  const [datasets, setDatasets] = useState<Dataset[]>([])
+  const [recent, setRecent] = useState<AuditEvent[]>([])
   const [error, setError] = useState('')
   const [save, setSave] = useState<SaveState>('saved')
   const [saveError, setSaveError] = useState('')
   const [molecules, setMolecules] = useState<Molecule[]>([])
-  const [showVersions, setShowVersions] = useState(false)
   const [newSample, setNewSample] = useState<{ name: string; molecule?: Molecule } | null>(null)
+  const [showHistory, setShowHistory] = useState(false)
+  const [editor, setEditor] = useState<Editor | null>(null)
+  const [body, setBody] = useState<any>(null)
+  const [historyKey, setHistoryKey] = useState(0)
   const pending = useRef<Partial<Experiment>>({})
   const baseVersion = useRef(0)
   const timer = useRef<number | undefined>(undefined)
   const [editorKey, setEditorKey] = useState(0)          // remounts the editors after a reload from the server
 
+  const loadSide = useCallback(() => {
+    api.get<Dataset[]>(`datasets/?experiment=${id}`).then(setDatasets)
+    api.get<AuditEvent[]>(`experiments/${id}/history/`).then(h => setRecent(h.slice(0, 6)))
+    setHistoryKey(k => k + 1)
+  }, [id])
+
   const load = useCallback(async () => {
     const e = await api.get<Experiment>(`experiments/${id}/`)
-    setExp(e)
+    setExp(e); setBody(e.body)
     baseVersion.current = e.version
     pending.current = {}
     setSave('saved')
     setEditorKey(k => k + 1)
     setProject(await api.get<Project>(`projects/${e.project}/`))
-  }, [id])
+    loadSide()
+  }, [id, loadSide])
   useEffect(() => { load().catch(e => setError(e.message)) }, [load])
 
   const flush = useCallback(async () => {
@@ -45,8 +73,9 @@ export default function ExperimentPage() {
     try {
       const e = await api.patch<Experiment>(`experiments/${id}/`, { ...changes, base_version: baseVersion.current })
       baseVersion.current = e.version
-      setExp(prev => prev && { ...prev, version: e.version, updated_at: e.updated_at })
+      setExp(prev => prev && { ...prev, version: e.version, updated_at: e.updated_at, attachments: e.attachments })
       setSave(Object.keys(pending.current).length ? 'unsaved' : 'saved')
+      api.get<AuditEvent[]>(`experiments/${id}/history/`).then(h => setRecent(h.slice(0, 6)))
     } catch (err) {
       pending.current = { ...changes, ...pending.current }
       if (err instanceof ApiError && err.status === 409) setSave('conflict')
@@ -69,9 +98,15 @@ export default function ExperimentPage() {
     return () => { window.removeEventListener('keydown', key); window.removeEventListener('beforeunload', leave); flush() }
   }, [flush])
 
+  const outline = useMemo(() => (editor ? outlineOf(editor) : []), [editor, body])   // eslint-disable-line react-hooks/exhaustive-deps
+  const inText = useMemo(() => embeddedIds(body, 'fileEmbed'), [body])
+
   if (error) return <div className="page"><p className="error">{error}</p></div>
   if (!exp || !project) return <div className="page muted">Loading…</div>
-  const write = canWrite(project.my_role)
+  const write = canWrite(project.my_role) && !exp.locked
+  const started = new Date(exp.created_at)
+  const today = new Date()
+  const newDay = write && started.toDateString() !== today.toDateString() && body && !hasStampFor(body, today)
 
   async function addSample(e: FormEvent) {
     e.preventDefault()
@@ -82,92 +117,186 @@ export default function ExperimentPage() {
       const s = await api.post<Sample>('samples/', { project: exp!.project, experiment: exp!.id, name: newSample.name, smiles: m?.smiles || '', inchikey: m?.inchikey || '' })
       setExp(prev => prev && { ...prev, samples: [...prev.samples, s] })
       setNewSample(null)
+      loadSide()
     } catch (err) { setError((err as Error).message) }
+  }
+
+  function goTo(item: OutlineItem) {
+    if (!editor) return
+    editor.chain().focus().setTextSelection(item.pos + 1).run()
+    const dom = editor.view.nodeDOM(item.pos) as HTMLElement | null
+    dom?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+  }
+  function continueToday() {
+    if (!editor) return
+    const end = editor.state.doc.content.size
+    editor.chain().focus().insertContentAt(end, [{ type: 'dateStamp', attrs: { date: new Date().toISOString(), author: user?.name || '' } }, { type: 'paragraph' }]).run()
+    ;(editor.view.nodeDOM(end) as HTMLElement | null)?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
   }
 
   return (
     <div className="page wide">
-      <div className="crumbs"><Link to="/">Projects</Link> / <Link to={`/p/${project.id}`}>{project.code}</Link> /</div>
-      <div className="page-head">
-        <span className="code big">{exp.code}</span>
-        <input className="title-input" value={exp.title} readOnly={!write}
-          onChange={e => { setExp({ ...exp, title: e.target.value }); change({ title: e.target.value }) }} />
-        <select value={exp.status} disabled={!write} onChange={e => {
-          const status = e.target.value as Experiment['status']; setExp({ ...exp, status }); change({ status })
-        }}>
-          <option value="draft">Draft</option><option value="ongoing">Ongoing</option><option value="done">Done</option>
-        </select>
-        <SaveBadge state={save} version={exp.version} error={saveError} onRetry={flush} onReload={() => load()} />
+      <div className="crumbs"><Link to="/">Projects</Link> / <Link to={`/p/${project.id}`}>{project.code} · {project.name}</Link> /</div>
+      <div className="entry-grid">
+        <article className="sheet">
+          <header className="sheet-head">
+            <div className="sheet-top">
+              <span className="code">{exp.code}</span>
+              <span className="muted">page {exp.number} of the {project.code} notebook</span>
+              <span className="spacer" />
+              <select value={exp.status} disabled={!write} onChange={e => {
+                const status = e.target.value as Experiment['status']; setExp({ ...exp, status }); change({ status })
+              }} className={`status-select ${exp.status}`}>
+                <option value="draft">Draft</option><option value="ongoing">Ongoing</option><option value="done">Done</option>
+              </select>
+              <SaveBadge state={save} version={exp.version} error={saveError} onRetry={flush} onReload={() => load()} locked={exp.locked} />
+            </div>
+            <div className="sheet-day" title={`Started ${started.toLocaleString()} — the day of an entry never changes`}>
+              {longDay(started)}
+            </div>
+            <input className="sheet-title" value={exp.title} readOnly={!write} placeholder="Title of the experiment"
+              title="The title can change at any time; every change is kept in the history"
+              onChange={e => { setExp({ ...exp, title: e.target.value }); change({ title: e.target.value }) }} />
+            <div className="meta-line">
+              <span>by <b>{exp.created_by.name}</b>, started {timeOf(exp.created_at)}</span><span>·</span>
+              <span>last change {new Date(exp.updated_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span><span>·</span>
+              <button className="link" onClick={() => setShowHistory(true)}>history (v{exp.version})</button>
+            </div>
+            {exp.locked && (
+              <div className="lock-banner">✍ Signed by <b>{exp.signed_by?.name}</b> on {longDay(exp.signed_at!)} at {timeOf(exp.signed_at!)}:
+                this page is closed. Later notes go in an addendum at the foot of the page.</div>
+            )}
+            {!canWrite(project.my_role) && !exp.locked && <div className="note">You can read this project but not write in it.</div>}
+          </header>
+
+          {newDay && (
+            <div className="continue-day">
+              <span>Started on {longDay(started)}. Working on it today?</span>
+              <button className="primary small" onClick={continueToday}>📅 Add today's date and continue</button>
+            </div>
+          )}
+
+          {!(exp.locked && !exp.drawing) && <section className="sheet-section">
+            <div className="section-head"><h2 className="rule-title">Structures and reaction</h2>
+              <span className="muted small">Kekulex · draw, paste SMILES / MOL, or look up a name from its ☰ menu</span></div>
+            <KekulexFrame key={`k${editorKey}`} drawing={exp.drawing} readOnly={!write} height={420}
+              onMolecules={setMolecules} onChange={(sed, mols) => {
+                setMolecules(mols)
+                change({ drawing: sed, smiles: mols.map(m => m.smiles).join('.'), inchikeys: mols.map(m => m.inchikey).filter(Boolean).join(' ') })
+              }} />
+            {molecules.length > 0 && (
+              <table className="list compact molecules">
+                <thead><tr><th>Molecule</th><th>Role</th><th style={{ textAlign: 'right' }}>MW</th><th style={{ textAlign: 'right' }}>Exact mass</th><th>SMILES</th><th /></tr></thead>
+                <tbody>{molecules.map((m, i) => (
+                  <tr key={i}><td><b>{formulaText(m.formula)}</b></td><td className="muted">{m.role || '–'}</td><td style={{ textAlign: 'right' }}>{m.mw?.toFixed(2)}</td>
+                    <td style={{ textAlign: 'right' }}>{m.exact.toFixed(4)}</td><td className="mono small">{m.smiles}</td>
+                    <td style={{ textAlign: 'right' }}>{canWrite(project.my_role) && <button className="small" onClick={() => setNewSample({ name: m.formula, molecule: m })}>Make sample</button>}</td></tr>
+                ))}</tbody>
+              </table>
+            )}
+          </section>}
+
+          {molecules.some(m => m.role) && (
+            <section className="sheet-section">
+              <div className="section-head"><h2 className="rule-title">Stoichiometry</h2><span className="muted small">as Kekulex's stoichiometry grid</span></div>
+              <StoichTable molecules={molecules} grid={(exp.stoich || {}) as Grid} editable={write}
+                onChange={stoich => { setExp({ ...exp, stoich }); change({ stoich }) }} />
+            </section>
+          )}
+
+          <section className="sheet-section">
+            <div className="section-head"><h2 className="rule-title">Notebook</h2>
+              <span className="muted small">{write ? 'saved automatically · Ctrl+S saves now · paste or drop files into the text' : ''}</span></div>
+            <RichText key={`t${editorKey}`} value={exp.body} editable={write} experimentId={exp.id} datasets={datasets}
+              author={user?.name || ''} onEditor={setEditor} minHeight={320}
+              onChange={(b: JSONContent) => { setBody(b); change({ body: b }) }} />
+          </section>
+
+          <section className="sheet-section">
+            <div className="section-head">
+              <h2 className="rule-title">Samples</h2>
+              {canWrite(project.my_role) && !newSample && <button onClick={() => setNewSample({ name: '' })}>＋ Add sample</button>}
+            </div>
+            {newSample && (
+              <form className="row-form" onSubmit={addSample} style={{ marginTop: 0 }}>
+                <label className="grow">Sample name{newSample.molecule && <> · structure {formulaText(newSample.molecule.formula)}</>}
+                  <input autoFocus value={newSample.name} onChange={e => setNewSample({ ...newSample, name: e.target.value })} placeholder="Crude product, fraction 3…" /></label>
+                <button type="submit" className="primary">Add sample</button>
+                <button type="button" className="ghost" onClick={() => setNewSample(null)}>Cancel</button>
+              </form>
+            )}
+            {exp.samples.length === 0 ? <div className="empty small">No samples yet. Add the products and fractions you will analyse — their instrument files go on the sample's page, and can then be placed in the text (📈 Data).</div> : (
+              <table className="list">
+                <thead><tr><th>Code</th><th>Name</th><th>SMILES</th><th>Data files</th></tr></thead>
+                <tbody>{exp.samples.map(s => (
+                  <tr key={s.id}><td><Link className="code" to={`/s/${s.id}`}>{s.code}</Link></td><td><Link to={`/s/${s.id}`}>{s.name || '(no name)'}</Link></td>
+                    <td className="mono small">{s.smiles}</td><td>{s.dataset_count ?? 0}</td></tr>
+                ))}</tbody>
+              </table>
+            )}
+          </section>
+
+          <Addenda exp={exp} canAdd={canWrite(project.my_role) && exp.locked} onAdded={() => load()} />
+
+          <footer className="sheet-foot">
+            <div className="sig">
+              <div className="sig-line">{exp.signed_by ? <>✍ {exp.signed_by.name}</> : <span className="muted">not signed yet</span>}</div>
+              <div className="sig-label">Signature of the author{exp.signed_at && <> · {longDay(exp.signed_at)}, {timeOf(exp.signed_at)}</>}</div>
+            </div>
+            <div className="sig">
+              <div className="sig-line">{exp.witnessed_by ? <>👁 {exp.witnessed_by.name}</> : <span className="muted">not witnessed</span>}</div>
+              <div className="sig-label">Witness{exp.witnessed_at && <> · {longDay(exp.witnessed_at)}, {timeOf(exp.witnessed_at)}</>}</div>
+            </div>
+          </footer>
+        </article>
+
+        <aside className="entry-side">
+          {outline.length > 0 && (
+            <div className="card side-card">
+              <h3 className="rule-title">Outline</h3>
+              <ul className="outline">
+                {outline.map((o, i) => (
+                  <li key={i} className={`o-${o.kind} lvl-${o.level}`} onClick={() => goTo(o)} title="Go there">
+                    {o.kind === 'date' ? '📅 ' : o.kind === 'file' ? '📎 ' : o.kind === 'data' ? '📈 ' : ''}{o.text}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <Signatures exp={exp} me={user?.id} canAct={project.my_role !== null} onDone={e => { setExp(prev => prev && { ...prev, ...e }); loadSide() }} flush={flush} />
+          {exp.attachments.length > 0 && (
+            <div className="card side-card">
+              <h3 className="rule-title">Files of this entry</h3>
+              <ul className="side-files">
+                {exp.attachments.map(a => (
+                  <li key={a.id}>
+                    <a href={`/api/attachments/${a.id}/download/?download=1`}>{a.original_name}</a>
+                    <span className="muted small"> · {formatSize(a.size)}{inText.has(a.id) ? '' : ' · not in the text'}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="muted small" style={{ margin: '.3rem 0 0' }}>Files are kept even when taken out of the text.</p>
+            </div>
+          )}
+          <div className="card side-card">
+            <div className="section-head" style={{ marginBottom: '.4rem' }}><h3 className="rule-title">Last changes</h3>
+              <button className="link small" onClick={() => setShowHistory(true)}>full history</button></div>
+            <ul className="history compact">
+              {recent.map(e => (
+                <li key={e.id}><span className="when">{new Date(e.at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+                  <div className="what">{eventLine(e)}</div></li>
+              ))}
+            </ul>
+          </div>
+        </aside>
       </div>
-      <div className="meta-line">
-        <span>Started by {exp.created_by.name} on {formatDate(exp.created_at)}</span><span>·</span>
-        <span>last change {formatDate(exp.updated_at)}</span><span>·</span>
-        <button className="link" onClick={() => setShowVersions(v => !v)}>{showVersions ? 'hide' : 'show'} versions (v{exp.version})</button>
-        {exp.samples.length > 0 && <><span>·</span><span>{exp.samples.length} sample{exp.samples.length > 1 ? 's' : ''}</span></>}
-      </div>
-      {showVersions && <Versions experimentId={exp.id} />}
-      {!write && <p className="note">You can read this project but not change it.</p>}
-
-      <section className="card">
-        <div className="section-head"><h2 className="rule-title">Structures and reaction</h2>
-          <span className="muted small">Kekulex · draw, paste SMILES / MOL, or look up a name from its ☰ menu</span></div>
-        <KekulexFrame key={`k${editorKey}`} drawing={exp.drawing} readOnly={!write} onMolecules={setMolecules} onChange={(sed, mols) => {
-          setMolecules(mols)
-          change({ drawing: sed, smiles: mols.map(m => m.smiles).join('.'), inchikeys: mols.map(m => m.inchikey).filter(Boolean).join(' ') })
-        }} />
-        {molecules.length > 0 && (
-          <table className="list compact molecules">
-            <thead><tr><th>Molecule</th><th>Role</th><th style={{ textAlign: 'right' }}>MW</th><th style={{ textAlign: 'right' }}>Exact mass</th><th>SMILES</th><th /></tr></thead>
-            <tbody>{molecules.map((m, i) => (
-              <tr key={i}><td><b>{formulaText(m.formula)}</b></td><td className="muted">{m.role || '–'}</td><td style={{ textAlign: 'right' }}>{m.mw?.toFixed(2)}</td>
-                <td style={{ textAlign: 'right' }}>{m.exact.toFixed(4)}</td><td className="mono small">{m.smiles}</td>
-                <td style={{ textAlign: 'right' }}>{write && <button className="small" onClick={() => setNewSample({ name: m.formula, molecule: m })}>Make sample</button>}</td></tr>
-            ))}</tbody>
-          </table>
-        )}
-      </section>
-
-      {molecules.length > 0 && (
-        <section className="card">
-          <div className="section-head"><h2 className="rule-title">Stoichiometry</h2><span className="muted small">as Kekulex's stoichiometry grid</span></div>
-          <StoichTable molecules={molecules} grid={(exp.stoich || {}) as Grid} editable={write}
-            onChange={stoich => { setExp({ ...exp, stoich }); change({ stoich }) }} />
-        </section>
-      )}
-
-      <section className="card">
-        <div className="section-head"><h2 className="rule-title">Notes</h2><span className="muted small">saved automatically · Ctrl+S saves now</span></div>
-        <RichText key={`t${editorKey}`} value={exp.body} editable={write} onChange={(body: JSONContent) => change({ body })} />
-      </section>
-
-      <section className="card">
-        <div className="section-head">
-          <h2 className="rule-title">Samples</h2>
-          {write && !newSample && <button onClick={() => setNewSample({ name: '' })}>＋ Add sample</button>}
-        </div>
-        {newSample && (
-          <form className="row-form" onSubmit={addSample} style={{ marginTop: 0 }}>
-            <label className="grow">Sample name{newSample.molecule && <> · structure {formulaText(newSample.molecule.formula)}</>}
-              <input autoFocus value={newSample.name} onChange={e => setNewSample({ ...newSample, name: e.target.value })} placeholder="Crude product, fraction 3…" /></label>
-            <button type="submit" className="primary">Add sample</button>
-            <button type="button" className="ghost" onClick={() => setNewSample(null)}>Cancel</button>
-          </form>
-        )}
-        {exp.samples.length === 0 ? <div className="empty small">No samples yet. Add the products and fractions you will analyse — their instrument files go on the sample's page.</div> : (
-          <table className="list">
-            <thead><tr><th>Code</th><th>Name</th><th>SMILES</th><th>Data files</th></tr></thead>
-            <tbody>{exp.samples.map(s => (
-              <tr key={s.id}><td><Link className="code" to={`/s/${s.id}`}>{s.code}</Link></td><td><Link to={`/s/${s.id}`}>{s.name || '(no name)'}</Link></td>
-                <td className="mono small">{s.smiles}</td><td>{s.dataset_count ?? 0}</td></tr>
-            ))}</tbody>
-          </table>
-        )}
-      </section>
+      {showHistory && <HistoryPanel experimentId={exp.id} refreshKey={historyKey} onClose={() => setShowHistory(false)} />}
     </div>
   )
 }
 
-function SaveBadge({ state, version, error, onRetry, onReload }: { state: SaveState; version: number; error: string; onRetry: () => void; onReload: () => void }) {
+function SaveBadge({ state, version, error, onRetry, onReload, locked }: { state: SaveState; version: number; error: string; onRetry: () => void; onReload: () => void; locked: boolean }) {
+  if (locked) return <span className="badge saved">✍ Signed · v{version}</span>
   if (state === 'conflict') return (
     <span className="badge bad">Someone else saved meanwhile. <button className="link" onClick={onReload}>Load their version</button> (your last edits are lost)</span>
   )
@@ -176,25 +305,76 @@ function SaveBadge({ state, version, error, onRetry, onReload }: { state: SaveSt
   return <span className={`badge ${state}`}>{text}</span>
 }
 
-function Versions({ experimentId }: { experimentId: number }) {
-  const [items, setItems] = useState<VersionItem[]>([])
-  const [open, setOpen] = useState<{ version: number; title: string; body: JSONContent } | null>(null)
-  useEffect(() => { api.get<VersionItem[]>(`experiments/${experimentId}/versions/`).then(setItems) }, [experimentId])
+function Signatures({ exp, me, canAct, onDone, flush }: { exp: Experiment; me?: number; canAct: boolean; onDone: (e: Experiment) => void; flush: () => Promise<void> }) {
+  const [mode, setMode] = useState<'sign' | 'witness' | null>(null)
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const author = exp.created_by.id === me
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    setError('')
+    try {
+      await flush()
+      onDone(await api.post<Experiment>(`experiments/${exp.id}/${mode}/`, { password }))
+      setMode(null); setPassword('')
+    } catch (err) { setError((err as Error).message) }
+  }
   return (
-    <div className="card versions">
-      <table className="list compact">
-        <tbody>{items.map(v => (
-          <tr key={v.version}><td>v{v.version}</td><td>{v.title}</td><td>{v.saved_by?.name}</td><td className="muted">{formatDate(v.saved_at)}</td>
-            <td><button className="ghost small" onClick={async () => setOpen(await api.get(`experiments/${experimentId}/versions/?version=${v.version}`))}>View</button></td></tr>
-        ))}</tbody>
-      </table>
-      {open && (
-        <div className="old-version">
-          <div className="section-head"><h3>v{open.version}: {open.title}</h3><button className="ghost small" onClick={() => setOpen(null)}>Close</button></div>
-          <RichText key={open.version} value={open.body} editable={false} />
+    <div className="card side-card">
+      <h3 className="rule-title">Signatures</h3>
+      <div className="small sig-state">
+        <div>{exp.signed_by ? <>✍ Signed by <b>{exp.signed_by.name}</b><br /><span className="muted">{longDay(exp.signed_at!)}, {timeOf(exp.signed_at!)}</span></> : <span className="muted">Not signed: the entry can still change.</span>}</div>
+        {exp.locked && <div style={{ marginTop: '.35rem' }}>{exp.witnessed_by ? <>👁 Witnessed by <b>{exp.witnessed_by.name}</b><br /><span className="muted">{longDay(exp.witnessed_at!)}, {timeOf(exp.witnessed_at!)}</span></> : <span className="muted">Not witnessed yet.</span>}</div>}
+      </div>
+      {!mode && !exp.locked && author && <button className="primary small" style={{ marginTop: '.5rem' }} onClick={() => setMode('sign')}>✍ Sign and close the page</button>}
+      {!mode && exp.locked && !exp.witnessed_by && !author && canAct && <button className="small" style={{ marginTop: '.5rem' }} onClick={() => setMode('witness')}>👁 Witness this entry</button>}
+      {mode && (
+        <form onSubmit={submit} className="sign-form">
+          <p className="small" style={{ margin: '.4rem 0' }}>{mode === 'sign'
+            ? 'Signing closes the page: the text, drawing and stoichiometry can no longer change. Later notes go in addenda.'
+            : 'You confirm you have read this signed entry.'}</p>
+          <label>Your password<input type="password" autoFocus value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" /></label>
+          {error && <p className="error small">{error}</p>}
+          <div style={{ display: 'flex', gap: '.4rem', marginTop: '.4rem' }}>
+            <button className="primary small" type="submit" disabled={!password}>{mode === 'sign' ? 'Sign' : 'Witness'}</button>
+            <button className="small ghost" type="button" onClick={() => { setMode(null); setError('') }}>Cancel</button>
+          </div>
+        </form>
+      )}
+    </div>
+  )
+}
+
+function Addenda({ exp, canAdd, onAdded }: { exp: Experiment; canAdd: boolean; onAdded: () => void }) {
+  const [draft, setDraft] = useState<JSONContent | null>(null)
+  const [writing, setWriting] = useState(false)
+  const [error, setError] = useState('')
+  if (!exp.locked && !exp.addenda.length) return null
+  async function add() {
+    try { await api.post(`experiments/${exp.id}/addenda/`, { body: draft }); setWriting(false); setDraft(null); onAdded() }
+    catch (err) { setError((err as Error).message) }
+  }
+  return (
+    <section className="sheet-section">
+      <div className="section-head"><h2 className="rule-title">Addenda</h2>
+        {canAdd && !writing && <button onClick={() => setWriting(true)}>＋ Add an addendum</button>}</div>
+      {exp.addenda.map(a => (
+        <div key={a.id} className="addendum">
+          <div className="addendum-head">Addendum · {longDay(a.created_at)}, {timeOf(a.created_at)} · <b>{a.author.name}</b></div>
+          <RichText value={a.body} editable={false} />
+        </div>
+      ))}
+      {!exp.addenda.length && !writing && <p className="muted small">Notes added after signing appear here, dated and signed by their author.</p>}
+      {writing && (
+        <div className="addendum">
+          <RichText value={{}} onChange={setDraft} experimentId={exp.id} minHeight={120} />
+          {error && <p className="error small">{error}</p>}
+          <div style={{ display: 'flex', gap: '.4rem', marginTop: '.4rem' }}>
+            <button className="primary" onClick={add} disabled={!draft}>Add (it can't be changed afterwards)</button>
+            <button className="ghost" onClick={() => setWriting(false)}>Cancel</button>
+          </div>
         </div>
       )}
-      <p className="muted small">Saves by the same person within 10 minutes are one version. Versions cannot be changed or deleted.</p>
-    </div>
+    </section>
   )
 }

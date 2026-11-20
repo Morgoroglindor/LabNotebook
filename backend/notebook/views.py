@@ -3,7 +3,6 @@ import logging
 import os
 import shutil
 import tempfile
-from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model, login, logout
@@ -21,17 +20,45 @@ from rest_framework.response import Response
 
 from . import derived, instruments
 from .instruments import lc, spectra
-from .models import Dataset, Experiment, ExperimentVersion, Membership, Project, Sample
+from .models import (Addendum, Attachment, AuditEvent, Dataset, Experiment, ExperimentVersion, Membership, Project,
+                     Sample, audit)
 from .permissions import ProjectRole, can_write, visible_projects
-from .serializers import (DatasetListSerializer, DatasetSerializer, ExperimentListSerializer, ExperimentSerializer,
+from .serializers import (AddendumSerializer, AttachmentSerializer, AuditEventSerializer, DatasetListSerializer,
+                          DatasetSerializer, ExperimentListSerializer, ExperimentSerializer,
                           ExperimentVersionSerializer, MembershipSerializer, ProjectSerializer, SampleSerializer,
                           UserSerializer)
 
 log = logging.getLogger('notebook')
 User = get_user_model()
 
-# Saves by the same person within this time fold into one version, so typing does not make hundreds of versions.
-VERSION_WINDOW = timedelta(minutes=10)
+# The sections a new entry starts with: those of a paper notebook page.
+TEMPLATE_SECTIONS = ['Aim', 'Materials and methods', 'Procedure and observations', 'Results', 'Conclusion']
+TRACKED = ('title', 'status', 'body', 'drawing', 'stoich')        # what a version records as changed
+
+
+def template_body():
+    content = []
+    for h in TEMPLATE_SECTIONS:
+        content += [{'type': 'heading', 'attrs': {'level': 2}, 'content': [{'type': 'text', 'text': h}]},
+                    {'type': 'paragraph'}]
+    return {'type': 'doc', 'content': content}
+
+
+def embedded(body, node_type):
+    """The ids of the files / datasets placed in an entry's text (editor nodes fileEmbed / datasetEmbed)."""
+    found, stack = set(), [body or {}]
+    while stack:
+        n = stack.pop()
+        if isinstance(n, dict):
+            if n.get('type') == node_type and (n.get('attrs') or {}).get('id') is not None:
+                found.add(int(n['attrs']['id']))
+            stack.extend(n.get('content') or [])
+    return found
+
+
+def check_password(user, request):
+    if not user.check_password(request.data.get('password') or ''):
+        raise ValidationError({'password': 'Wrong password: signing needs your password, as a signature does.'})
 
 
 # ------------------------------------------------------------------------------------------------------------ login
@@ -50,6 +77,7 @@ def login_view(request):
     if user is None:
         return Response({'detail': 'Wrong user name or password.'}, status=status.HTTP_400_BAD_REQUEST)
     login(request, user)
+    audit(user, 'login')
     return Response({'user': UserSerializer(user).data})
 
 
@@ -91,6 +119,14 @@ class ProjectViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         p = serializer.save(created_by=self.request.user)
         Membership.objects.create(project=p, user=self.request.user, role=Membership.OWNER)
+        audit(self.request.user, 'project created', project=p, code=p.code, name=p.name)
+
+    def perform_update(self, serializer):
+        before = {f: getattr(serializer.instance, f) for f in ('name', 'description', 'archived')}
+        p = serializer.save()
+        for f, old in before.items():
+            if getattr(p, f) != old:
+                audit(self.request.user, f'project {f} changed', project=p, **{'from': old, 'to': getattr(p, f)})
 
     def destroy(self, request, *args, **kwargs):
         raise PermissionDenied('Projects are archived, not deleted (set archived).')
@@ -122,7 +158,9 @@ class ProjectViewSet(viewsets.ModelViewSet):
         if project.role_of(request.user) != Membership.OWNER:
             raise PermissionDenied('Only the project owners can change who is in it.')
         if request.method == 'DELETE':
-            project.memberships.filter(pk=request.data.get('id')).exclude(user=request.user).delete()
+            for m in project.memberships.filter(pk=request.data.get('id')).exclude(user=request.user).select_related('user'):
+                audit(request.user, 'member removed', project=project, member=m.user.username, role=m.role)
+                m.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         try:
             user = User.objects.get(username=request.data.get('username', ''))
@@ -131,8 +169,20 @@ class ProjectViewSet(viewsets.ModelViewSet):
         role = request.data.get('role', Membership.MEMBER)
         if role not in dict(Membership.ROLES):
             raise ValidationError({'role': 'owner, member or viewer'})
-        m, _ = Membership.objects.update_or_create(project=project, user=user, defaults={'role': role})
+        m, created = Membership.objects.update_or_create(project=project, user=user, defaults={'role': role})
+        audit(request.user, 'member added' if created else 'member role changed', project=project, member=user.username,
+              role=role)
         return Response(MembershipSerializer(m).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True)
+    def history(self, request, pk=None):
+        """The project's audit trail (newest first; ?before=<event id> for the next page)."""
+        project = self.get_object()
+        qs = AuditEvent.objects.filter(project=project).select_related('user', 'experiment__project', 'sample__project',
+                                                                        'sample__experiment__project', 'dataset')
+        if request.query_params.get('before'):
+            qs = qs.filter(id__lt=request.query_params['before'])
+        return Response(AuditEventSerializer(qs[:200], many=True).data)
 
 
 # ------------------------------------------------------------------------------------------------------ experiments
@@ -146,7 +196,8 @@ class ExperimentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins
 
     def get_queryset(self):
         qs = Experiment.objects.filter(project__in=visible_projects(self.request.user)).select_related(
-            'project', 'created_by')
+            'project', 'created_by', 'signed_by', 'witnessed_by').annotate(
+            sample_count=Count('samples', distinct=True), attachment_count=Count('attachments', distinct=True))
         p = self.request.query_params
         if p.get('project'):
             qs = qs.filter(project_id=p['project'])
@@ -158,15 +209,20 @@ class ExperimentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins
     def create(self, request, *args, **kwargs):
         project = project_from(request)
         require_write(request.user, project)
-        title = (request.data.get('title') or '').strip()
-        if not title:
-            raise ValidationError({'title': 'Give the experiment a title.'})
-        exp = Experiment.create_next(project, title=title, created_by=request.user,
-                                     body=request.data.get('body') or {}, status=Experiment.DRAFT)
+        today = timezone.localdate()
+        # As in a paper notebook the entry belongs to its day: "Experiment of 20 Nov 2026" until it gets a title.
+        title = (request.data.get('title') or '').strip() or f'Experiment of {today:%d %b %Y}'.lstrip('0')
+        body = request.data.get('body') or (template_body() if request.data.get('template', True) else {})
+        exp = Experiment.create_next(project, title=title, created_by=request.user, body=body, status=Experiment.DRAFT)
+        audit(request.user, 'entry created', experiment=exp, version=exp.version, title=title)
         return Response(ExperimentSerializer(exp, context={'request': request}).data, status=status.HTTP_201_CREATED)
 
     def update(self, request, *args, **kwargs):
         exp = self.get_object()
+        if exp.locked:
+            who = exp.signed_by.get_full_name() or exp.signed_by.username
+            raise PermissionDenied(f'Signed by {who} on {timezone.localtime(exp.signed_at):%d %b %Y}: '
+                                   'the entry is locked. Add an addendum instead.')
         base = request.data.get('base_version')
         with transaction.atomic():
             exp = Experiment.objects.select_for_update().get(pk=exp.pk)
@@ -180,13 +236,25 @@ class ExperimentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins
             ser.is_valid(raise_exception=True)
             ser.validated_data.pop('base_version', None)
             ser.validated_data.pop('project', None)                          # experiments do not move between projects
+            before = {f: getattr(exp, f) for f in TRACKED}
+            files_before, data_before = embedded(exp.body, 'fileEmbed'), embedded(exp.body, 'datasetEmbed')
             exp = ser.save()
-            last = exp.versions.first()
-            if last and last.saved_by_id == request.user.id and timezone.now() - last.saved_at < VERSION_WINDOW:
-                ExperimentVersion.objects.filter(pk=last.pk).update(title=exp.title, status=exp.status, body=exp.body,
-                                                                    drawing=exp.drawing, smiles=exp.smiles, stoich=exp.stoich)
-            else:
-                exp.snapshot(request.user)
+            changed = [f for f in TRACKED if getattr(exp, f) != before[f]]
+            if changed:                                                      # every change is a version of its own
+                v = exp.snapshot(request.user, changed).version
+                for f in ('title', 'status'):
+                    if f in changed:
+                        audit(request.user, f'{f} changed', experiment=exp, version=v, **{'from': before[f], 'to': getattr(exp, f)})
+                for f, what in (('body', 'text edited'), ('drawing', 'drawing edited'), ('stoich', 'stoichiometry edited')):
+                    if f in changed:
+                        audit(request.user, what, experiment=exp, version=v)
+                files_after, data_after = embedded(exp.body, 'fileEmbed'), embedded(exp.body, 'datasetEmbed')
+                for a in Attachment.objects.filter(pk__in=files_before ^ files_after, experiment=exp):
+                    audit(request.user, 'file placed in text' if a.pk in files_after else 'file taken out of text',
+                          attachment=a, version=v, name=a.original_name)
+                for d in Dataset.objects.filter(pk__in=data_before ^ data_after):
+                    audit(request.user, 'data placed in text' if d.pk in data_after else 'data taken out of text',
+                          experiment=exp, version=v, dataset=d, name=d.original_name)
             exp.refresh_from_db()
         return Response(ExperimentSerializer(exp, context={'request': request}).data)
 
@@ -199,9 +267,67 @@ class ExperimentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins
             if not v:
                 raise ValidationError({'version': 'No such version'})
             return Response(ExperimentVersionSerializer(v).data)
-        return Response([{'version': v.version, 'title': v.title, 'saved_at': v.saved_at,
+        return Response([{'version': v.version, 'title': v.title, 'saved_at': v.saved_at, 'changes': v.changes,
                           'saved_by': UserSerializer(v.saved_by).data if v.saved_by else None}
                          for v in exp.versions.select_related('saved_by')])
+
+    @action(detail=True)
+    def history(self, request, pk=None):
+        """Everything that happened to the entry and its samples, files and data, newest first."""
+        exp = self.get_object()
+        qs = AuditEvent.objects.filter(experiment=exp).select_related('user', 'experiment__project', 'sample__project',
+                                                                       'sample__experiment__project', 'dataset')
+        return Response(AuditEventSerializer(qs[:500], many=True).data)
+
+    @action(detail=True, methods=['post'])
+    def sign(self, request, pk=None):
+        """The author signs the finished entry (with their password): it is locked from then on."""
+        exp = self.get_object()
+        if exp.created_by_id != request.user.id:
+            raise PermissionDenied('Only the author signs an entry; others can witness it after.')
+        if exp.locked:
+            raise ValidationError('Already signed.')
+        check_password(request.user, request)
+        with transaction.atomic():
+            exp.signed_by, exp.signed_at = request.user, timezone.now()
+            if exp.status != Experiment.DONE:
+                exp.status = Experiment.DONE
+            exp.save()
+            v = exp.snapshot(request.user, ['signed']).version
+            audit(request.user, 'signed', experiment=exp, version=v)
+        return Response(ExperimentSerializer(exp, context={'request': request}).data)
+
+    @action(detail=True, methods=['post'])
+    def witness(self, request, pk=None):
+        """Another member confirms they read the signed entry (with their password)."""
+        exp = self.get_object()
+        if not exp.locked:
+            raise ValidationError('The author signs the entry first.')
+        if exp.witnessed_at:
+            raise ValidationError('Already witnessed.')
+        if request.user.id == exp.created_by_id:
+            raise PermissionDenied('A witness is someone other than the author.')
+        if exp.project.role_of(request.user) is None:
+            raise PermissionDenied('Only project members can witness.')
+        check_password(request.user, request)
+        exp.witnessed_by, exp.witnessed_at = request.user, timezone.now()
+        exp.save(update_fields=['witnessed_by', 'witnessed_at'])
+        audit(request.user, 'witnessed', experiment=exp)
+        return Response(ExperimentSerializer(exp, context={'request': request}).data)
+
+    @action(detail=True, methods=['post'])
+    def addenda(self, request, pk=None):
+        """A dated note under a signed entry (the entry itself does not change)."""
+        exp = self.get_object()
+        require_write(request.user, exp.project)
+        if not exp.locked:
+            raise ValidationError('Write in the entry itself until it is signed.')
+        body = request.data.get('body') or {}
+        if not body.get('content'):
+            raise ValidationError({'body': 'Write the addendum first.'})
+        a = Addendum.objects.create(experiment=exp, body=body, author=request.user)
+        audit(request.user, 'addendum added', experiment=exp, addendum=a.pk)
+        return Response(AddendumSerializer(a).data, status=status.HTTP_201_CREATED)
 
 
 # ---------------------------------------------------------------------------------------------------------- samples
@@ -231,13 +357,18 @@ class SampleViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.Cre
             raise ValidationError({'project': 'Not one of your projects.'})
         require_write(request.user, project)
         s = Sample.create_next(project, experiment, created_by=request.user, **d)
+        audit(request.user, 'sample created', sample=s, code=s.code, name=s.name)
         s.dataset_count = 0
         return Response(self.get_serializer(s).data, status=status.HTTP_201_CREATED)
 
     def perform_update(self, serializer):
         serializer.validated_data.pop('project', None)
         serializer.validated_data.pop('experiment', None)        # the code depends on these: they stay
-        serializer.save()
+        before = {f: getattr(serializer.instance, f) for f in ('name', 'smiles', 'inchikey', 'notes')}
+        s = serializer.save()
+        for f, old in before.items():
+            if getattr(s, f) != old:
+                audit(self.request.user, f'sample {f} changed', sample=s, code=s.code, **{'from': old, 'to': getattr(s, f)})
 
 
 # --------------------------------------------------------------------------------------------------------- datasets
@@ -263,8 +394,11 @@ class DatasetViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.Up
 
     def update(self, request, *args, **kwargs):
         ds = self.get_object()                                   # only the notes can change
+        old = ds.notes
         ds.notes = request.data.get('notes', ds.notes)
         ds.save(update_fields=['notes'])
+        if ds.notes != old:
+            audit(request.user, 'file notes changed', dataset=ds, name=ds.original_name, **{'from': old, 'to': ds.notes})
         return Response(DatasetSerializer(ds).data)
 
     def create(self, request, *args, **kwargs):
@@ -295,6 +429,8 @@ class DatasetViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.Up
                 ds.file.save(name, File(f), save=False)
             ds.save()
             _save_derived(ds, result)
+            audit(request.user, 'data file uploaded', dataset=ds, name=name, sha256=ds.sha256, status=ds.status,
+                  reader=ds.reader)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
         return Response(DatasetSerializer(ds).data, status=status.HTTP_201_CREATED)
@@ -309,9 +445,12 @@ class DatasetViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.Up
             path = os.path.join(tmp, ds.original_name)
             with ds.file.open('rb') as src, open(path, 'wb') as out:
                 shutil.copyfileobj(src, out)
+            before = (ds.reader, ds.status)
             result = _read_into(ds, path, request.data.get('hint', 'auto'))
             ds.save()
             _save_derived(ds, result)
+            audit(request.user, 'data file read again', dataset=ds, name=ds.original_name,
+                  **{'from': ' / '.join(before), 'to': f'{ds.reader} / {ds.status}'})
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
         return Response(DatasetSerializer(ds).data)
@@ -373,6 +512,53 @@ class DatasetViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.Up
     def download(self, request, pk=None):
         ds = self.get_object()
         return FileResponse(ds.file.open('rb'), as_attachment=True, filename=ds.original_name)
+
+
+# ------------------------------------------------------------------------------------------------------ attachments
+class AttachmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
+    """Files placed in an entry's text: upload (POST multipart: experiment, file), list (?experiment=), view / download.
+    Never deleted."""
+    serializer_class = AttachmentSerializer
+    permission_classes = [ProjectRole]
+
+    def get_queryset(self):
+        qs = Attachment.objects.filter(experiment__project__in=visible_projects(self.request.user)).select_related(
+            'experiment__project', 'uploaded_by')
+        if self.request.query_params.get('experiment'):
+            qs = qs.filter(experiment_id=self.request.query_params['experiment'])
+        return qs
+
+    def create(self, request, *args, **kwargs):
+        try:
+            exp = Experiment.objects.select_related('project').get(pk=request.data.get('experiment'),
+                                                                  project__in=visible_projects(request.user))
+        except (Experiment.DoesNotExist, ValueError, TypeError):
+            raise ValidationError({'experiment': 'Unknown entry, or not in one of your projects.'})
+        require_write(request.user, exp.project)
+        up = request.FILES.get('file')
+        if not up:
+            raise ValidationError({'file': 'Choose a file.'})
+        if up.size > settings.MAX_UPLOAD_MB * 1024 * 1024:
+            raise ValidationError({'file': f'Larger than {settings.MAX_UPLOAD_MB} MB.'})
+        h = hashlib.sha256()
+        for chunk in up.chunks():
+            h.update(chunk)
+        up.seek(0)
+        a = Attachment(experiment=exp, original_name=os.path.basename(up.name), size=up.size, sha256=h.hexdigest(),
+                       content_type=(up.content_type or '')[:120], uploaded_by=request.user)
+        a.file.save(a.original_name, up, save=False)
+        a.save()
+        audit(request.user, 'file attached', attachment=a, name=a.original_name, sha256=a.sha256, size=a.size)
+        return Response(AttachmentSerializer(a).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True)
+    def download(self, request, pk=None):
+        a = self.get_object()
+        inline = a.is_image and request.query_params.get('download') is None
+        r = FileResponse(a.file.open('rb'), as_attachment=not inline, filename=a.original_name,
+                         content_type=a.content_type or None)
+        r['Cache-Control'] = 'private, max-age=86400'               # the file behind an id never changes
+        return r
 
 
 def _read_into(ds, path, hint):

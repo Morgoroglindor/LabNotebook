@@ -68,8 +68,14 @@ class Experiment(models.Model):
                               help_text='What was typed in the stoichiometry table, per molecule (InChIKey or SMILES)')
     version = models.PositiveIntegerField(default=0)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
-    created_at = models.DateTimeField(auto_now_add=True)
+    created_at = models.DateTimeField(auto_now_add=True, help_text='The day of the entry: never changes')
     updated_at = models.DateTimeField(auto_now=True)
+    # As a paper notebook: the author signs a finished entry, which locks it (later notes go in addenda); another
+    # member can then witness it.
+    signed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+', null=True, blank=True)
+    signed_at = models.DateTimeField(null=True, blank=True)
+    witnessed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+', null=True, blank=True)
+    witnessed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ['-number']
@@ -82,6 +88,10 @@ class Experiment(models.Model):
     def code(self):
         return f'{self.project.code}-{self.number:03d}'
 
+    @property
+    def locked(self):
+        return self.signed_at is not None
+
     @classmethod
     def create_next(cls, project, **fields):
         """A new experiment with the project's next number (locked, so two people creating at once get different ones)."""
@@ -92,17 +102,19 @@ class Experiment(models.Model):
             exp.snapshot(fields.get('created_by'))
             return exp
 
-    def snapshot(self, user):
-        """Store the current content as the next version. Versions are never changed or deleted."""
+    def snapshot(self, user, changes=()):
+        """Store the current content as the next version (every save makes one). Versions are never changed or
+        deleted; `changes` names the fields that changed since the version before."""
         self.version += 1
         Experiment.objects.filter(pk=self.pk).update(version=self.version)
         return ExperimentVersion.objects.create(experiment=self, version=self.version, title=self.title,
                                                 status=self.status, body=self.body, drawing=self.drawing,
-                                                smiles=self.smiles, stoich=self.stoich, saved_by=user)
+                                                smiles=self.smiles, stoich=self.stoich, saved_by=user,
+                                                changes=list(changes))
 
 
 class ExperimentVersion(models.Model):
-    experiment = models.ForeignKey(Experiment, on_delete=models.CASCADE, related_name='versions')
+    experiment = models.ForeignKey(Experiment, on_delete=models.PROTECT, related_name='versions')
     version = models.PositiveIntegerField()
     title = models.CharField(max_length=300)
     status = models.CharField(max_length=10)
@@ -112,6 +124,7 @@ class ExperimentVersion(models.Model):
     stoich = models.JSONField(default=dict, blank=True)
     saved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+', null=True)
     saved_at = models.DateTimeField(auto_now_add=True)
+    changes = models.JSONField(default=list, blank=True, help_text='Fields changed since the version before')
 
     class Meta:
         ordering = ['-version']
@@ -198,3 +211,88 @@ class Dataset(models.Model):
 
     def __str__(self):
         return f'{self.original_name} ({self.sample.code})'
+
+
+def attachment_path(instance, filename):
+    e = instance.experiment
+    return f'attachments/{e.project.code}/{e.code}/{uuid.uuid4().hex[:12]}/{os.path.basename(filename)}'
+
+
+class Attachment(models.Model):
+    """A file placed in an entry's text (a photo of a TLC plate, a PDF, a spreadsheet ...). Kept unchanged and never
+    deleted: taking it out of the text only removes the reference, and the history says so."""
+    experiment = models.ForeignKey(Experiment, on_delete=models.PROTECT, related_name='attachments')
+    file = models.FileField(upload_to=attachment_path, max_length=500)
+    original_name = models.CharField(max_length=255)
+    content_type = models.CharField(max_length=120, blank=True)
+    size = models.BigIntegerField(default=0)
+    sha256 = models.CharField(max_length=64, db_index=True)
+    uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['uploaded_at']
+
+    def __str__(self):
+        return f'{self.original_name} ({self.experiment.code})'
+
+    @property
+    def is_image(self):
+        return self.content_type.startswith('image/')
+
+
+class Addendum(models.Model):
+    """A note added to a signed (locked) entry, dated and signed by its author, as one writes below a signed page."""
+    experiment = models.ForeignKey(Experiment, on_delete=models.PROTECT, related_name='addenda')
+    body = models.JSONField(default=dict)
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['created_at']
+
+
+class AuditEvent(models.Model):
+    """One line of the audit trail: who did what, when, to which record, and what changed (from -> to). Append-only:
+    events can not be changed or deleted, not even in the admin."""
+    at = models.DateTimeField(auto_now_add=True, db_index=True)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+', null=True)
+    action = models.CharField(max_length=40)
+    project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name='+', null=True)
+    experiment = models.ForeignKey(Experiment, on_delete=models.PROTECT, related_name='events', null=True)
+    sample = models.ForeignKey(Sample, on_delete=models.PROTECT, related_name='events', null=True)
+    dataset = models.ForeignKey(Dataset, on_delete=models.PROTECT, related_name='events', null=True)
+    attachment = models.ForeignKey(Attachment, on_delete=models.PROTECT, related_name='events', null=True)
+    version = models.PositiveIntegerField(null=True, help_text='The experiment version this event made')
+    detail = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ['-at', '-id']
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise ValueError('Audit events can not be changed')
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError('Audit events can not be deleted')
+
+    def __str__(self):
+        return f'{self.at:%Y-%m-%d %H:%M} {self.user} {self.action}'
+
+
+def audit(user, action, *, project=None, experiment=None, sample=None, dataset=None, attachment=None, version=None,
+          **detail):
+    """Record one event; the project (and experiment) follow from the most specific record given."""
+    if dataset is not None:
+        sample = sample or dataset.sample
+    if sample is not None:
+        experiment = experiment or sample.experiment
+        project = project or sample.project
+    if attachment is not None:
+        experiment = experiment or attachment.experiment
+    if experiment is not None:
+        project = project or experiment.project
+    return AuditEvent.objects.create(user=user if user is not None and user.is_authenticated else None, action=action,
+                                     project=project, experiment=experiment, sample=sample, dataset=dataset,
+                                     attachment=attachment, version=version, detail=detail)

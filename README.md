@@ -13,9 +13,22 @@ the lab's own programs:
 
 - **Login** with accounts made by a lab administrator (`/admin/`). Projects have **owners**, **members** (read and write)
   and **viewers** (read only).
-- **Projects → experiments** (`AB-001`, `AB-002` …) with a title, status, rich text notes and a **Kekulex drawing**.
-  Every save is kept as a version (saves by the same person within 10 minutes are one version); old versions can be
-  viewed and are never changed. If two people edit at once, the second save is refused instead of overwriting.
+- **Projects → entries** laid out as **pages of a lab notebook**: "＋ New entry for today" opens a page dated today
+  ("Experiment of 19 Nov 2026", page number, author) with the usual sections (Aim, Materials and methods, Procedure
+  and observations, Results, Conclusion). The **title can change at any time; the day never does**. The project's
+  Notebook tab lists the pages by month and day.
+- **The text** (rich text, tables, sub/superscript, ~~crossing out~~ for corrections instead of erasing) can hold
+  **files in the middle of it** (📎, or paste / drop: images show in the page, other files as cards), **live cards of
+  instrument data** from the entry's samples (📈, opening in LC viewer / Xpectra) and **date stamps** (📅) where the work
+  of a new day starts — the page offers one when an entry is continued on a later day. An outline of headings, dates,
+  files and data sits beside the page.
+- **Trace of every change**: every save is a version of its own (never changed or deleted), and an append-only audit
+  trail records every action — entry created, renamed (from → to), status, text / drawing / stoichiometry edited,
+  files attached, placed in or taken out of the text, samples, uploads, re-reads, notes, signatures, members. The
+  history panel compares any version with the one before, word by word. Files are never deleted. If two people edit
+  at once, the second save is refused instead of overwriting.
+- **Signing**: the author signs a finished entry with their password, which closes the page (no more edits); another
+  member can witness it, also with their password. Later notes go in dated, signed **addenda** below the page.
 - **Samples**: `AB-001-1` for products of experiment AB-001 (made straight from a molecule in the drawing: SMILES and
   InChIKey come with it), `AB-S001` for samples of the project itself (bought, isolated, standards).
 - **Instrument files** uploaded to a sample (vendor folders such as Agilent `.D` / Waters `.raw` as a `.zip`). The raw
