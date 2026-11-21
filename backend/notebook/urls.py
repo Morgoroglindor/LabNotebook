@@ -1,7 +1,7 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from . import security, views, views_accounts, views_extra, views_lab, views_more, views_science
+from . import security, views, views_accounts, views_extra, views_lab, views_more, views_ops, views_science
 
 router = DefaultRouter()
 router.register('projects', views.ProjectViewSet, basename='project')
@@ -34,5 +34,15 @@ urlpatterns = [
     path('status/', views_lab.status_view),
     path('datasets/<int:pk>/fit/', views_lab.fit_kinetics),
     path('datasets/<int:pk>/similar/', views_science.similar),
+    path('errors/', views_ops.errors),
+    path('errors/<int:pk>/fixed/', views_ops.error_fixed),
+    path('usage/', views_ops.usage),
+    path('integrity/', views_ops.integrity),
+    path('calendar/', views_ops.calendar),
+    path('experiments/<int:pk>/share/', views_ops.share),
+    path('experiments/<int:pk>/shares/', views_ops.shares),
+    path('shares/<int:pk>/revoke/', views_ops.revoke_share),
+    path('shared/<str:token>/', views_ops.shared),
+    path('shared/<str:token>/files/<int:attachment>/', views_ops.shared_file),
     path('', include(router.urls)),
 ]

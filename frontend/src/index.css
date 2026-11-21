@@ -611,3 +611,65 @@ kbd { font-family: var(--mono); font-size: .8rem; border: 1px solid var(--border
 .recovery-codes { font-family: var(--mono); font-size: 1rem; columns: 2; background: var(--card); padding: .5rem .8rem; border-radius: 6px; }
 .chip.bad { color: var(--err); border-color: var(--err); }
 @media print { .recovery-codes { columns: 1; } }
+
+/* -------- checklists (☑ in the editor) */
+.prose ul[data-type="taskList"] { list-style: none; padding-left: .2rem; }
+.prose ul[data-type="taskList"] li { display: flex; align-items: flex-start; gap: .5rem; flex-wrap: wrap; }
+.prose ul[data-type="taskList"] li > label { margin-top: .2rem; }
+.prose ul[data-type="taskList"] li > label input { width: 1.05rem; height: 1.05rem; accent-color: var(--accent2); }
+.prose ul[data-type="taskList"] li > div { flex: 1; min-width: 8rem; }
+.prose ul[data-type="taskList"] li > div p { margin: .1rem 0; }
+.prose ul[data-type="taskList"] li[data-checked="true"] > div { color: var(--muted); }
+.prose ul[data-type="taskList"] li[data-when]::after { content: "✓ " attr(data-when); font-size: .75rem; color: var(--ok); margin-top: .25rem; white-space: nowrap; }
+ul.tasks { list-style: none; padding-left: .2rem; } ul.tasks .when { color: var(--muted); font-size: .8em; }
+
+/* -------- what's new */
+.whats-new { width: min(620px, calc(100vw - 1.4rem)); }
+.release h3 { margin: .8rem 0 .3rem; font-size: 1rem; }
+.release ul { margin: 0; padding-left: 1.2rem; } .release li { margin: .25rem 0; }
+
+/* -------- calendar */
+.calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.cal-head { text-align: center; font-size: .8rem; color: var(--muted); padding: .2rem 0; text-transform: capitalize; }
+.cal-day { min-height: 5.6rem; display: flex; flex-direction: column; align-items: stretch; text-align: left; padding: .3rem .4rem; border: 1px solid var(--rule);
+  border-radius: 8px; background: var(--card); color: var(--text); font: inherit; }
+.cal-day.empty { border: none; background: none; }
+.cal-day:disabled { opacity: 1; cursor: default; color: var(--muted); }
+.cal-day.has { cursor: pointer; } .cal-day.has:hover { border-color: var(--accent); }
+.cal-day.today .cal-num { background: var(--accent2); color: #fff; border-radius: 99px; padding: 0 .4rem; }
+.cal-day.open { outline: 2px solid var(--accent2); }
+.cal-num { font-size: .8rem; font-weight: 600; align-self: flex-start; }
+.cal-entries { display: flex; flex-direction: column; gap: 2px; margin-top: .2rem; overflow: hidden; }
+.cal-entry { font-family: var(--mono); font-size: .7rem; border-left: 3px solid; padding-left: .3rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.person-dot { display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; margin-right: .35rem; vertical-align: middle; }
+.calendar-link { text-decoration: none; }
+@media (max-width: 640px) { .cal-day { min-height: 3.4rem; } .cal-entry { font-size: .6rem; } }
+
+/* -------- route map */
+.route-scroll { overflow: auto; border: 1px solid var(--rule); border-radius: 10px; background: var(--alt); }
+.route-node { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: .35rem;
+  background: var(--card); border: 1px solid var(--border); border-radius: 10px; text-align: center; }
+.route-node img { width: 100%; height: 96px; object-fit: contain; background: #fff; border-radius: 6px; }
+.route-pic { height: 96px; width: 100%; }
+.route-name { font-size: .8rem; font-weight: 600; line-height: 1.2; max-height: 2.4em; overflow: hidden; }
+.route-step { display: flex; flex-direction: column; align-items: center; font-size: .72rem; background: var(--card); border: 1px solid var(--rule); border-radius: 6px; padding: .1rem .3rem; }
+.route-step b { font-size: .85rem; color: var(--accent2); }
+
+/* -------- share links, the shared page */
+.share-panel { width: min(680px, calc(100vw - 1.4rem)); }
+.share-make { display: flex; gap: .6rem; flex-wrap: wrap; align-items: flex-end; }
+.share-make label { display: flex; flex-direction: column; font-size: .85rem; gap: .2rem; }
+.share-make label:first-child { flex: 1; min-width: 12rem; }
+.shared { min-height: 100vh; background: var(--window); }
+.shared-top { display: flex; align-items: center; gap: .5rem; padding: .6rem 1rem; border-bottom: 1px solid var(--rule); background: var(--card); }
+.shared-top .logo-img { width: 28px; height: 28px; }
+.shared-sheet { max-width: 880px; margin: 1.2rem auto; }
+.shared-title { margin: .4rem 0 .2rem; }
+.shared-conditions { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; }
+.shared-conditions span { display: flex; gap: .35rem; } .shared-conditions dt { color: var(--muted); } .shared-conditions dd { margin: 0; }
+.shared-body figure img { max-width: 100%; border-radius: 6px; } .shared-body .date { color: var(--muted); text-align: center; }
+.shared-foot { border-top: 1px solid var(--rule); padding-top: .6rem; margin-top: 1.2rem; }
+
+/* -------- status: errors, usage */
+pre.stack { font-size: .75rem; white-space: pre-wrap; max-height: 16rem; overflow: auto; background: var(--alt); padding: .5rem; border-radius: 6px; }
+.usage-bar { display: block; height: .55rem; border-radius: 99px; background: var(--accent2); min-width: 2px; }

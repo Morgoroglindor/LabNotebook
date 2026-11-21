@@ -1,0 +1,65 @@
+// "What's new": a short note after each update, so testers know what to try. Newest first; add an entry with each
+// update (the id only grows). Someone sees the notes newer than the last one they closed, once.
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { useTitle } from './identity'
+
+export interface Release { id: number; date: string; title: string; items: string[] }
+
+export const RELEASES: Release[] = [
+  { id: 4, date: '2026-11-21', title: 'Route maps, checklists, calendar, share links', items: [
+    'Route tab in a project: how its compounds connect through the entries, with each step\'s yield and the overall yield.',
+    '☑ Checklist in the editor: steps you tick at the bench, each with the time it was ticked.',
+    '📅 Calendar in the top bar: the entries of a month, by day and person.',
+    'Share (on an entry): a read-only link for someone without an account, for 1 to 90 days, which you can stop at any time.',
+  ] },
+  { id: 3, date: '2026-11-20', title: 'Screening tables, references, safer logins', items: [
+    'Screening tab: lay out an optimisation (catalyst × solvent …) and see the yield of each run as a heat map; "Run" makes the next entry.',
+    '❞ Cite in the editor: a DOI becomes "(Smith et al. 2021)"; the References tab keeps the list (BibTeX / RIS).',
+    'Outcome next to an entry\'s status: worked / partly / failed, and why. Search outcome:failed.',
+    '⚗ Solution in the editor: what to weigh or pipette; ✎ mark up on photos: arrows, circles, text.',
+    '≈ Similar on a spectrum: the spectra of your projects with the same shape.',
+    'Characterisation on the sample page, ready for the thesis or SI.',
+    'Two-step login (Your account), and accounts are blocked for a while after 5 wrong passwords.',
+  ] },
+  { id: 2, date: '2026-11-19', title: 'Timers, dashboard, keyboard', items: [
+    '⏱ Timer in the editor ("Reflux 3 h"): counts down, rings, and records when it ran.',
+    'Dashboard tab in a project; Ctrl+K jumps to any code; ? lists the keys.',
+    'Changes are kept on the device when the connection drops, and sent when it is back.',
+  ] },
+]
+export const LATEST = RELEASES[0].id
+const KEY = 'nb-whats-new-seen'
+
+/** The notes since the last one this person closed (on this device); a newcomer sees only the latest. */
+export function WhatsNewPopup() {
+  const seen = Number(localStorage.getItem(KEY) || 0)
+  const [open, setOpen] = useState(seen < LATEST)
+  if (!open) return null
+  const shown = RELEASES.filter(r => r.id > seen).slice(0, seen ? 3 : 1)
+  const close = () => { localStorage.setItem(KEY, String(LATEST)); setOpen(false) }
+  return (
+    <div className="overlay" onClick={close}>
+      <div className="card overlay-box whats-new" onClick={e => e.stopPropagation()} role="dialog" aria-label="What's new">
+        <h2 className="rule-title">What's new</h2>
+        {shown.map(r => <Notes key={r.id} r={r} />)}
+        <p className="muted small">Something odd or missing? 💬 in the top bar sends it to the administrators.</p>
+        <div><button className="primary" onClick={close} autoFocus>Got it</button> <Link className="button ghost" to="/whats-new" onClick={close}>All updates</Link></div>
+      </div>
+    </div>
+  )
+}
+
+function Notes({ r }: { r: Release }) {
+  return (
+    <section className="release">
+      <h3>{r.title} <span className="muted small">· {new Date(r.date + 'T12:00').toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}</span></h3>
+      <ul>{r.items.map((x, i) => <li key={i}>{x}</li>)}</ul>
+    </section>
+  )
+}
+
+export function WhatsNewPage() {
+  useTitle("What's new")
+  return <div className="page"><div className="page-head"><h1>What's new</h1></div>{RELEASES.map(r => <Notes key={r.id} r={r} />)}</div>
+}

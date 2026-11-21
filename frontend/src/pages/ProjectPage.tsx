@@ -10,8 +10,9 @@ import ReactionsTab from '../components/ReactionsTab'
 import DashboardTab from '../components/DashboardTab'
 import ScreeningTab from '../components/ScreeningTab'
 import ReferencesTab from '../components/ReferencesTab'
+import RouteMap from '../components/RouteMap'
 
-type Tab = 'experiments' | 'dashboard' | 'reactions' | 'screening' | 'references' | 'samples' | 'data' | 'structures' | 'templates' | 'history' | 'members'
+type Tab = 'experiments' | 'dashboard' | 'reactions' | 'screening' | 'route' | 'references' | 'samples' | 'data' | 'structures' | 'templates' | 'history' | 'members'
 
 export default function ProjectPage() {
   const { id } = useParams()
@@ -51,7 +52,7 @@ export default function ProjectPage() {
           onBlur={e => rename('description', e.target.value)} onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
       ) : project.description && <p className="muted" style={{ marginTop: 0 }}>{project.description}</p>}
       <nav className="tabs">
-        {([['experiments', `Notebook (${project.experiment_count})`], ['dashboard', 'Dashboard'], ['reactions', 'Reactions'], ['screening', 'Screening'], ['samples', `Samples (${project.sample_count})`], ['data', 'Data'],
+        {([['experiments', `Notebook (${project.experiment_count})`], ['dashboard', 'Dashboard'], ['reactions', 'Reactions'], ['screening', 'Screening'], ['route', 'Route'], ['samples', `Samples (${project.sample_count})`], ['data', 'Data'],
           ['structures', 'Structure search'], ['references', 'References'], ['templates', 'Templates'], ['history', 'History'], ['members', 'Members']] as [Tab, string][]).map(([t, label]) => (
           <button key={t} className={tab === t ? 'tab active' : 'tab'} onClick={() => setTab(t)}>{label}</button>
         ))}
@@ -61,6 +62,7 @@ export default function ProjectPage() {
       {tab === 'dashboard' && <DashboardTab project={project} />}
       {tab === 'reactions' && <ReactionsTab project={project} />}
       {tab === 'screening' && <ScreeningTab project={project} />}
+      {tab === 'route' && <RouteMap project={project} />}
       {tab === 'references' && <ReferencesTab project={project} />}
       {tab === 'data' && <DataTab project={project} />}
       {tab === 'structures' && <StructureSearch projectId={project.id} />}

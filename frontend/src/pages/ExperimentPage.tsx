@@ -12,6 +12,7 @@ import RichText from '../components/RichText'
 import StoichTable from '../components/StoichTable'
 import ConditionsPanel from '../components/ConditionsPanel'
 import OutcomeControl from '../components/Outcome'
+import SharePanel from '../components/SharePanel'
 import { hasStampFor, outlineOf, type OutlineItem } from '../editor/nodes'
 import { useTitle } from '../identity'
 import type { Grid } from '../stoich'
@@ -43,6 +44,7 @@ export default function ExperimentPage() {
   const { user } = useAuth()
   const navigate = useNavigate()
   const [repeating, setRepeating] = useState(false)
+  const [sharing, setSharing] = useState(false)
   const [exp, setExp] = useState<Experiment | null>(null)
   const [project, setProject] = useState<Project | null>(null)
   const [datasets, setDatasets] = useState<Dataset[]>([])
@@ -231,6 +233,8 @@ export default function ExperimentPage() {
               {canWrite(project.my_role) && <button className="small" disabled={repeating} title="A new entry of today with this drawing, amounts and plan (without its dates, files and data)"
                 onClick={async () => { setRepeating(true); await flush(); const n = await api.post<Experiment>(`experiments/${exp.id}/repeat/`, {}); navigate(`/e/${n.id}`) }}>↻ Repeat</button>}
               <Link className="button small" to={`/e/${exp.id}/procedure`} title="Write up the final procedure of this synthesis and export it (Word, PDF, text)">📄 Final procedure</Link>
+              <button className="small" onClick={() => setSharing(true)} title="A read-only link to this entry for someone without an account">🔗 Share</button>
+              {sharing && <SharePanel experimentId={exp.id} canShare={canWrite(project.my_role)} onClose={() => setSharing(false)} />}
             </div>
             {exp.locked && (
               <div className="lock-banner">✍ Signed by <b>{exp.signed_by?.name}</b> on {longDay(exp.signed_at!)} at {timeOf(exp.signed_at!)}:

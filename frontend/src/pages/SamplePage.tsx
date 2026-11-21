@@ -4,6 +4,7 @@ import { api, canWrite, formatDate, formatSize, type Dataset, type Project, type
 import DatasetView, { programOf } from '../components/DatasetView'
 import { useTitle } from '../identity'
 import { asHtml, asText, characterize, type CharLine } from '../characterize'
+import { track } from '../telemetry'
 
 export default function SamplePage() {
   const { id } = useParams()
@@ -167,6 +168,7 @@ function CharacterisationBox({ sample, datasets }: { sample: Sample; datasets: D
       await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([asHtml(lines!)], { type: 'text/html' }), 'text/plain': new Blob([asText(lines!)], { type: 'text/plain' }) })])
     } else await navigator.clipboard.writeText(asText(lines!))
     setCopied(kind); setTimeout(() => setCopied(''), 2000)
+    track('characterisation copy')
   }
   return (
     <section className="card characterisation">

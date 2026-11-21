@@ -34,6 +34,8 @@ def plain_text(doc):
             lines.append(timer_line(n.get('attrs') or {}))
         elif t == 'solution':
             lines.append(solution_line(n.get('attrs') or {}))
+        elif t == 'taskItem':
+            lines.append(task_line(n, ' '.join(inline(c) for c in n.get('content') or [])))
         else:
             for c in n.get('content') or []:
                 walk(c)
@@ -101,6 +103,16 @@ def timer_line(a):
     return out + (f", {a['by']}" if a.get('by') else '') + ']'
 
 
+def task_line(n, text):
+    """'[x] add the catalyst (2026-11-20 10:32 UTC, Ana)' or '[ ] start heating': a checklist step and when it was ticked."""
+    a = n.get('attrs') or {}
+    if not a.get('checked'):
+        return f'[ ] {text}'
+    when = str(a.get('checkedAt') or '')[:16].replace('T', ' ')
+    extra = ', '.join(x for x in ((when + ' UTC') if when else '', a.get('by') or '') if x)
+    return f'[x] {text}' + (f' ({extra})' if extra else '')
+
+
 def citation_text(a):
     """'(Smith et al. 2021, doi:10.1021/jacs.1c01234)': the DOI stays in the words, so search and the reference list
     find the entries citing a paper."""
@@ -117,6 +129,8 @@ def strip_for_repeat(doc):
     def clean(n):
         if n.get('type') in ('dateStamp', 'fileEmbed', 'datasetEmbed'):
             return None
+        if n.get('type') == 'taskItem':                               # the steps stay, unticked
+            n = {**n, 'attrs': {**(n.get('attrs') or {}), 'checked': False, 'checkedAt': None, 'by': ''}}
         if n.get('type') == 'timer':                                  # the plan keeps the timer, not its run
             return {**n, 'attrs': {**(n.get('attrs') or {}), 'id': '', 'startedAt': None, 'stoppedAt': None, 'by': ''}}
         if n.get('type') == 'text':

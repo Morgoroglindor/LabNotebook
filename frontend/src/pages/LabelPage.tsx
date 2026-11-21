@@ -4,6 +4,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { api, type Sample } from '../api'
 import { useTitle } from '../identity'
 import { depict, loadRDKit } from '../rdkit'
+import { track } from '../telemetry'
 
 const SIZES = { small: { w: 50, h: 25, label: '50 × 25 mm (vial label printer)' }, large: { w: 70, h: 37, label: '70 × 37 mm (A4 label sheet, 24 per page)' } }
 
@@ -40,7 +41,7 @@ export default function LabelPage() {
         <label className="inline">Size <select value={size} onChange={e => setSize(e.target.value as keyof typeof SIZES)}>
           {Object.entries(SIZES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></label>
         <label className="inline">Copies <input type="number" min={1} max={48} value={copies} onChange={e => setCopies(Math.max(1, Number(e.target.value) || 1))} style={{ width: 60 }} /></label>
-        <button className="primary" onClick={() => window.print()}>🖶 Print</button>
+        <button className="primary" onClick={() => { track(items.length > 1 ? 'labels print (sheet)' : 'label print'); window.print() }}>🖶 Print</button>
       </div>
       <div className={`labels ${size}`}>
         {items.flatMap(({ s, qr, svg }) => Array.from({ length: copies }, (_, i) => (

@@ -502,3 +502,64 @@ class Screen(models.Model):
 
     class Meta:
         ordering = ['-updated_at']
+
+
+class ClientError(models.Model):
+    """An error in someone's browser (a bug in the notebook's page), sent by the page itself; the same error is counted,
+    not stored again. Administrators see them on the Status page."""
+    key = models.CharField(max_length=64, unique=True, help_text='SHA-256 of the message and where it happened')
+    message = models.CharField(max_length=500)
+    stack = models.TextField(blank=True)
+    page = models.CharField(max_length=300, blank=True)
+    user_agent = models.CharField(max_length=300, blank=True)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    count = models.PositiveIntegerField(default=1)
+    users = models.JSONField(default=list, help_text='User names that met it')
+    first_seen = models.DateTimeField(auto_now_add=True)
+    last_seen = models.DateTimeField(auto_now=True)
+    fixed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-last_seen']
+
+
+class UsageCount(models.Model):
+    """How often a feature was used, per person and day: counts only, never what was written."""
+    day = models.DateField(db_index=True)
+    feature = models.CharField(max_length=60)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
+    n = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        unique_together = [('day', 'feature', 'user')]
+
+
+class IntegrityCheck(models.Model):
+    """A check of every stored file against the SHA-256 recorded when it was uploaded."""
+    at = models.DateTimeField(auto_now_add=True)
+    by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='+')
+    checked = models.PositiveIntegerField(default=0)
+    size = models.BigIntegerField(default=0)
+    seconds = models.FloatField(default=0)
+    problems = models.JSONField(default=list, help_text='[{kind, id, name, problem}]')
+
+    class Meta:
+        ordering = ['-at']
+
+
+class ShareLink(models.Model):
+    """A read-only link to one entry for someone without an account (a collaborator elsewhere). Only the token's
+    SHA-256 is stored; it stops at its expiry date or when revoked."""
+    experiment = models.ForeignKey(Experiment, on_delete=models.CASCADE, related_name='share_links')
+    token_hash = models.CharField(max_length=64, unique=True)
+    prefix = models.CharField(max_length=8)
+    note = models.CharField(max_length=120, blank=True, help_text='Who it is for')
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    views = models.PositiveIntegerField(default=0)
+    last_viewed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']

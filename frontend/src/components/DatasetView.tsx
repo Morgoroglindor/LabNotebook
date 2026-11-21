@@ -4,6 +4,7 @@ import Plot from './Plot'
 import LCView from './viewers/LCView'
 import XpectraView from './viewers/XpectraView'
 import SimilarSpectra from './SimilarSpectra'
+import { track } from '../telemetry'
 
 /** Which desktop program a file opens in: LC viewer for chromatograms, Xpectra for spectra and kinetics. */
 export function programOf(d: Pick<Dataset, 'status' | 'technique'>): 'lc' | 'xp' | null {
@@ -42,7 +43,7 @@ export default function DatasetView({ id, write, onChanged }: { id: number; writ
         </span>
         <span className="file" title={d.original_name}>· {d.original_name}</span>
         <span className="spacer" />
-        {(d.preview?.plots || []).some(pl => /wavelength/i.test(pl.xlabel)) && <button className={`small ${similar ? '' : 'ghost'}`} onClick={() => setSimilar(v => !v)}
+        {(d.preview?.plots || []).some(pl => /wavelength/i.test(pl.xlabel)) && <button className={`small ${similar ? '' : 'ghost'}`} onClick={() => { setSimilar(v => !v); if (!similar) track('similar spectra') }}
           title="Spectra in your projects with the same shape: a known compound or impurity">≈ Similar</button>}
         <button className="small ghost" onClick={() => setShowInfo(v => !v)}>{showInfo ? 'Hide' : 'File'} info</button>
         {prog && <a className="button small" href={`${prog === 'lc' ? 'lcviewer' : 'xpectra'}://open?server=${encodeURIComponent(location.origin)}&dataset=${d.id}`}

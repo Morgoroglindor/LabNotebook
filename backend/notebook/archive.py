@@ -54,6 +54,13 @@ def _html(n, files):
         return f'<{tag}>{kids}</{tag}>'
     if t == 'listItem':
         return f'<li>{kids}</li>'
+    if t == 'taskList':
+        return f'<ul class="tasks">{kids}</ul>'
+    if t == 'taskItem':
+        from .textutil import task_line
+        text = ' '.join(_inline(c) for c in n.get('content') or [])            # (escaped already)
+        when = task_line(n, '')[4:].strip()                                     # '(2026-11-20 10:32 UTC, Ana)'
+        return f'<li>{"☑" if (n.get("attrs") or {}).get("checked") else "☐"} {text} <span class="when">{html.escape(when)}</span></li>'
     if t == 'blockquote':
         return f'<blockquote>{kids}</blockquote>'
     if t == 'table':

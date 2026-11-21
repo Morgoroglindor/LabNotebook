@@ -150,6 +150,23 @@ the lab's own programs:
   molar mass) or dilute a stock (volume to take and solvent to add), kept in the text with its numbers.
 - **Photo mark-up** (✎ mark up under an image in the text): arrows, circles, lines and text on a photo; saved as a new
   image in its place, the original stays in the entry's files and history.
+- **Route map** (project tab): the project's compounds connected through its entries (A → B → C, matched by InChIKey
+  from the Kekulex drawings), each step with its entries and best yield, and the overall yield of each end product
+  along its longest route. Small co-reactants (MeOH, water …) can be hidden.
+- **Checklists** (☑ Checklist in the editor): steps ticked at the bench; each tick records its time and who ticked it
+  (shown next to the step, in search and in the signed archive). A repeat keeps the steps, unticked.
+- **Calendar** (📅 in the top bar): the entries of a month by day, coloured by person; click a day for its entries.
+- **Share links** (🔗 Share on an entry): a read-only link for someone without an account, for 1–90 days, with a note
+  of who it is for and how often it was opened; "Stop" ends it at once. The link shows that entry only (text,
+  images, conditions, its samples' key results), not the instrument files or anything else of the notebook. Only the
+  link's SHA-256 is stored.
+- **What's new** (`frontend/src/whatsnew.tsx`): after an update, each person sees a short note of what changed, once;
+  all notes at /whats-new. Add an entry there with each update.
+- **For administrators on Status**: *Files unchanged?* re-reads every data file, entry file and signed archive and
+  compares it with the SHA-256 recorded when it was stored (missing or changed files are listed); *Errors in
+  browsers*: errors in people's pages, sent automatically with the page they were on (counted, not repeated; "Fixed"
+  hides one until it comes back); *What is used*: how often each page and tool is opened, per person and day — counts
+  only, never what was written.
 - **Automatic checks**: `.github/workflows/checks.yml` runs the backend tests, the type check / build and the browser
   tests on GitHub at every push.
 

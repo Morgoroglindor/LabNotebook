@@ -11,6 +11,7 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@tiptap/extension-list": "^3.34.0",
     "@tiptap/extension-subscript": "^3.34.0",
     "@tiptap/extension-superscript": "^3.34.0",
     "@tiptap/extension-table": "^3.34.0",

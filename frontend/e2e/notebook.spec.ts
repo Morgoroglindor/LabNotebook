@@ -18,6 +18,9 @@ function spectrumCsv() {
 }
 
 test.describe.configure({ mode: 'serial' })
+// the "What's new" note greets every new login; most tests start past it (one checks it on purpose)
+const SEEN = () => localStorage.setItem('nb-whats-new-seen', '999')
+test.beforeEach(async ({ context }, info) => { if (!info.title.includes("what's new")) await context.addInitScript(SEEN) })
 
 test('a day in the notebook: entry, text, sample, data, signature, search', async ({ page }) => {
   await login(page, 'ana')
@@ -118,6 +121,7 @@ test('a comment reaches the author through the bell', async ({ page, browser }) 
   })
 
   const other = await browser.newContext()
+  await other.addInitScript(SEEN)
   const bruno = await other.newPage()
   await login(bruno, 'bruno')
   await bruno.goto(entryUrl)
@@ -191,6 +195,7 @@ test('an administrator makes an account; the newcomer logs in on a phone and cha
 
   // Dani, on a phone
   const phone = await browser.newContext({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true, baseURL: 'http://localhost:5174' })
+  await phone.addInitScript(SEEN)
   const p = await phone.newPage()
   await p.goto('/login')
   await p.getByLabel('User name').fill('dani')
@@ -317,4 +322,65 @@ test('characterisation, outcome, solution calculator, screening table', async ({
   page.once('dialog', d => d.dismiss())
   await page.locator('.screen-grid tbody tr').nth(1).locator('td').nth(1).getByRole('button', { name: 'Run' }).click()
   await expect(page.locator('.screen-grid tbody tr').nth(1).locator('td').nth(1)).toContainText('-00')
+})
+
+test('checklist, calendar, route map, share link, status checks', async ({ page, browser }) => {
+  await login(page, 'bruno')
+  await page.getByText('Demo: methyl benzoate').first().click()
+  await page.getByRole('button', { name: 'Route' }).click()
+  await expect(page.locator('.route .row-actions')).toContainText('1 step, overall 78 %')
+
+  // a checklist in the planned repeat: ticking a step records its time
+  await page.getByRole('button', { name: /^Notebook/ }).click()
+  await page.getByRole('link', { name: /Repeat at 5 g scale/ }).first().click()
+  const editor = page.locator('.sheet-section .tiptap').first()
+  await editor.click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.press('Enter')
+  await page.getByRole('button', { name: '☑ Checklist' }).click()
+  await page.keyboard.type('Add the acid')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('Start heating')
+  await page.locator('ul[data-type="taskList"] li').first().locator('input[type=checkbox]').check()
+  await expect(page.locator('ul[data-type="taskList"] li').first()).toHaveAttribute('data-when', /\d\d:\d\d/)
+  await expect(page.locator('.sheet-top .badge')).toContainText('Saved', { timeout: 20_000 })
+
+  // share it, read-only, and open the link with no login
+  await page.getByRole('button', { name: '🔗 Share' }).click()
+  await page.getByLabel('For whom (a note for you)').fill('Prof. Souza')
+  await page.getByRole('button', { name: 'Make a link' }).click()
+  const link = (await page.locator('.share-panel .key-show code').textContent())!
+  const outside = await browser.newContext({ baseURL: 'http://localhost:5174' })
+  const o = await outside.newPage()
+  await o.goto(link.replace(/^https?:\/\/[^/]+/, ''))
+  await expect(o.locator('.shared-title')).toContainText('Repeat at 5 g scale')
+  await expect(o.locator('.shared-body')).toContainText('☑ Add the acid')
+  await page.locator('.share-panel').getByRole('button', { name: 'Stop' }).click()
+  await o.reload()
+  await expect(o.getByText('has expired or was stopped')).toBeVisible()
+  await outside.close()
+  await page.locator('.share-panel').getByRole('button', { name: 'Close' }).click()
+
+  // the calendar shows today's entries
+  await page.getByRole('link', { name: 'Calendar' }).click()
+  await page.locator('.cal-day.today').click()
+  await expect(page.locator('main')).toContainText('Repeat at 5 g scale')
+})
+
+test("status: files unchanged, browser errors reported; what's new shown once", async ({ page }) => {
+  await page.goto('/login')
+  await page.getByLabel('User name').fill('ana')
+  await page.getByLabel('Password').fill(PW)
+  await page.getByRole('button', { name: 'Log in' }).click()
+  await expect(page.locator('.whats-new')).toContainText('Route maps, checklists')
+  await page.locator('.whats-new').getByRole('button', { name: 'Got it' }).click()
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible()
+  await expect(page.locator('.whats-new')).toHaveCount(0)
+  await page.evaluate(() => setTimeout(() => { throw new Error('E2E test error') }))
+  await page.getByRole('link', { name: 'Status' }).click()
+  await page.getByRole('button', { name: 'Check all files now' }).click()
+  await expect(page.getByText('✓ All files as stored')).toBeVisible({ timeout: 30_000 })
+  await page.reload()
+  await expect(page.locator('section').filter({ hasText: 'Errors in browsers' })).toContainText('E2E test error')
 })

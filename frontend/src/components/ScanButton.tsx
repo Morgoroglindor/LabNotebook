@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { track } from '../telemetry'
 
 /** 📷 Scan: point the phone at a vial's label and its sample opens. Uses the browser's own QR reader (Chrome and Edge
  *  on Android, Chrome on Mac/ChromeOS); where there is none (iPhone), the phone's camera app reads the label's QR
@@ -9,7 +10,7 @@ export default function ScanButton() {
   const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
   if (!touch && !('BarcodeDetector' in window)) return null
   return <>
-    <button className="icon" title="Scan a vial's label (QR code) to open its sample" aria-label="Scan" onClick={() => setOpen(true)}>📷</button>
+    <button className="icon" title="Scan a vial's label (QR code) to open its sample" aria-label="Scan" onClick={() => { setOpen(true); track('scan') }}>📷</button>
     {open && <Scanner onClose={() => setOpen(false)} />}
   </>
 }

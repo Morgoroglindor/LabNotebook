@@ -13,6 +13,7 @@ import { programOf } from '../components/DatasetView'
 import { figColors, useDark } from '../theme'
 import { addTimer, duration, left, removeTimer, useNow } from '../timers'
 import { MarkupDialog, setAttrs } from './blocks'
+import { track } from '../telemetry'
 
 const fileIcon = (name: string, type: string) => {
   const ext = name.split('.').pop()?.toLowerCase() || ''
@@ -37,6 +38,7 @@ function FileView({ node, selected, editor, getPos }: NodeViewProps) {
     const a = await api.post<{ id: number; original_name: string; content_type: string; size: number }>('attachments/', fd)
     setAttrs(editor, getPos, node, { id: a.id, name: a.original_name, contentType: a.content_type, size: a.size })
     setMarking(false)
+    track('photo mark-up')
   }
   return (
     <NodeViewWrapper className={`embed file-embed ${selected ? 'selected' : ''}`} data-drag-handle>
@@ -120,6 +122,7 @@ function TimerView({ node, getPos, editor }: NodeViewProps) {
   }
   const who = (editor.storage as any)?.timerAuthor?.name || ''
   function startNow() {
+    track('timer start')
     const tid = id || Math.random().toString(36).slice(2, 10)
     const at = new Date()
     set({ id: tid, startedAt: at.toISOString(), stoppedAt: null, by: who })

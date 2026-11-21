@@ -9,6 +9,8 @@ import { useNavigate } from 'react-router-dom'
 import { CodeLinks } from '../editor/codeLinks'
 import { DatasetEmbed, DateStamp, FileEmbed, Timer } from '../editor/nodes'
 import { Citation, Solution } from '../editor/blocks'
+import { Checklist, ChecklistItem } from '../editor/checklist'
+import { track } from '../telemetry'
 import { parseTimer } from '../timers'
 
 interface Props {
@@ -67,7 +69,7 @@ export default function RichText({ value, onChange, editable = true, experimentI
   }
 
   const editor = useEditor({
-    extensions: [StarterKit, Subscript, Superscript, TableKit.configure({ table: { resizable: true } }), FileEmbed, DatasetEmbed, DateStamp, Timer, Citation, Solution,
+    extensions: [StarterKit, Subscript, Superscript, TableKit.configure({ table: { resizable: true } }), FileEmbed, DatasetEmbed, DateStamp, Timer, Citation, Solution, Checklist, ChecklistItem,
       CodeLinks.configure({ navigate })],
     content: isEmptyDoc(value) ? '' : (value as JSONContent),
     editable,
@@ -121,6 +123,7 @@ export default function RichText({ value, onChange, editable = true, experimentI
           {b('H3', 'Sub-heading', editor.isActive('heading', { level: 3 }), () => c().toggleHeading({ level: 3 }).run())}
           {b('• List', 'Bullet list', editor.isActive('bulletList'), () => c().toggleBulletList().run())}
           {b('1. List', 'Numbered list (procedure steps)', editor.isActive('orderedList'), () => c().toggleOrderedList().run())}
+          {b('☑ Checklist', 'Steps to tick at the bench: each tick records its time and who ticked it', editor.isActive('taskList'), () => { track('checklist'); c().toggleTaskList().run() })}
           {b('❝', 'Quote', editor.isActive('blockquote'), () => c().toggleBlockquote().run())}
           <span className="sep" />
           {b('▦ Table', 'Insert a table (3 × 3, header row)', false, () => c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run())}
@@ -133,11 +136,11 @@ export default function RichText({ value, onChange, editable = true, experimentI
           {b('📅 Date', "Insert today's date: where the work of a new day starts", false, stamp)}
           {b('⏱ Timer', 'A timer in the text (reflux, stirring, drying): it counts down, rings, and records when it ran', false, () => {
             const t = parseTimer(prompt('What is timed, and for how long? e.g. "Reflux 3 h", "Stir 45 min"') || '')
-            if (t) c().insertContent([{ type: 'timer', attrs: { label: t.label, minutes: t.minutes } }, { type: 'paragraph' }]).setMeta('userEdit', true).run()
+            if (t) { track('timer insert'); c().insertContent([{ type: 'timer', attrs: { label: t.label, minutes: t.minutes } }, { type: 'paragraph' }]).setMeta('userEdit', true).run() }
             else alert('Write a duration too, e.g. "Reflux 3 h" or "Stir 45 min".')
           })}
           {b('⚗ Solution', 'Work out a solution or a dilution in the text: what to weigh or pipette, kept with its numbers', false, () =>
-            c().insertContent([{ type: 'solution' }, { type: 'paragraph' }]).setMeta('userEdit', true).run())}
+            { track('solution'); c().insertContent([{ type: 'solution' }, { type: 'paragraph' }]).setMeta('userEdit', true).run() })}
           {projectId && b('❞ Cite', 'Cite a paper by its DOI: "(Smith et al. 2021)" in the text, and the full reference in the project\'s References', false, async () => {
             const doi = prompt('DOI of the paper (e.g. 10.1021/jacs.1c01234, or its doi.org link):')
             if (!doi?.trim()) return
@@ -145,6 +148,7 @@ export default function RichText({ value, onChange, editable = true, experimentI
             try {
               const r = await api.post<{ doi: string; short: string }>('references/', { project: projectId, doi })
               c().insertContent([{ type: 'citation', attrs: { doi: r.doi, label: r.short } }, { type: 'text', text: ' ' }]).setMeta('userEdit', true).run()
+              track('cite')
             } catch (e) { alert((e as Error).message) } finally { setBusy('') }
           })}
           {experimentId && b('📎 File', 'Place a file in the text (images show in the page). You can also paste or drop files.', false, () => fileInput.current?.click())}

@@ -1,3 +1,4 @@
+import { track } from '../telemetry'
 import type { Conditions } from '../api'
 
 // How an entry turned out: worked, partly, failed, with why. Kept in the entry's conditions (so it is versioned and in
@@ -27,7 +28,7 @@ export default function OutcomeControl({ value, editable, onChange }: { value: W
   return (
     <span className="outcome-control">
       <select value={o} disabled={!editable} className={`outcome-select ${o}`} title="How it turned out (searchable: outcome:failed)"
-        onChange={e => { const v = e.target.value as OutcomeKind; onChange({ ...value, outcome: v, outcome_reason: v === 'worked' || !v ? '' : reason }) }}>
+        onChange={e => { const v = e.target.value as OutcomeKind; track('outcome'); onChange({ ...value, outcome: v, outcome_reason: v === 'worked' || !v ? '' : reason }) }}>
         <option value="">Outcome…</option>
         {Object.entries(OUTCOMES).map(([k, v]) => <option key={k} value={k}>{v.icon} {v.label}</option>)}
       </select>

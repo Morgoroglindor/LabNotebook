@@ -21,6 +21,10 @@ import ProcedurePage from './pages/ProcedurePage'
 import ProjectPage from './pages/ProjectPage'
 import ProjectsPage from './pages/ProjectsPage'
 import SamplePage from './pages/SamplePage'
+import CalendarPage from './pages/CalendarPage'
+import SharedPage from './pages/SharedPage'
+import { WhatsNewPage, WhatsNewPopup } from './whatsnew'
+import { usePageTracking } from './telemetry'
 import { cycleTheme, useThemeChoice } from './theme'
 
 export function ThemeButton() {
@@ -32,6 +36,8 @@ export function ThemeButton() {
 export default function App() {
   const { user, ready, logout } = useAuth()
   const location = useLocation()
+  usePageTracking(!!user)
+  if (location.pathname.startsWith('/shared/')) return <Routes><Route path="/shared/:token" element={<SharedPage />} /></Routes>   // no login
   if (!ready) return <div className="center muted">Loading…</div>
   if (!user && location.pathname !== '/login') return <Navigate to="/login" replace state={{ from: location.pathname }} />
   const initials = user ? user.name.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase() : ''
@@ -45,6 +51,7 @@ export default function App() {
           <span className="spacer" />
           <TimerTray />
           <ScanButton />
+          <Link to="/calendar" className="icon calendar-link" title="Calendar: the entries of each day" aria-label="Calendar">📅</Link>
           <FeedbackButton />
           <Bell />
           {user.is_staff && <Link to="/accounts" className="button ghost small" title="Make accounts, reset passwords">Accounts</Link>}
@@ -55,6 +62,7 @@ export default function App() {
         </header>
       )}
       {user && <Shortcuts />}
+      {user && <WhatsNewPopup />}
       <main>
         <Routes>
           <Route path="/login" element={user ? <Navigate to="/" replace /> : <LoginPage />} />
@@ -73,6 +81,8 @@ export default function App() {
           <Route path="/keys" element={<KeysPage />} />
           <Route path="/accounts" element={<AccountsPage />} />
           <Route path="/feedback" element={<FeedbackPage />} />
+          <Route path="/calendar" element={<CalendarPage />} />
+          <Route path="/whats-new" element={<WhatsNewPage />} />
           <Route path="*" element={<div className="center">Page not found. <Link to="/">Projects</Link></div>} />
         </Routes>
       </main>

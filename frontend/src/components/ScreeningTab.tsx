@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, canWrite, type ExperimentListItem, type Project, type ReactionRow, type User } from '../api'
 import { factsOf } from '../reactions'
+import { track } from '../telemetry'
 
 interface Axis { factor: string; levels: string[] }
 interface Screen { id: number; project: number; name: string; rows: Axis; cols: Axis; metric: 'yield' | 'purity'; base: number | null
@@ -104,6 +105,7 @@ function ScreenGrid({ screen, write, entries, reactions, onChange, onDeleted }: 
 
   async function run(row: string, col: string) {
     setBusy(`${row}/${col}`)
+    track('screening run')
     try {
       const r = await api.post<{ screen: Screen; experiment: { id: number; code: string } }>(`screens/${screen.id}/run/`, { row, col })
       onChange(r.screen)
