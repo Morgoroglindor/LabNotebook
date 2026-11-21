@@ -132,6 +132,7 @@ def fake_client(payload, captured):
 def test_the_ai_reads_a_document_into_procedures_and_compounds(world, monkeypatch):
     ana, eve, project = world
     monkeypatch.setenv('AI_ASSISTANT', 'on')
+    monkeypatch.setenv('AI_PROVIDER', 'anthropic')
     monkeypatch.setenv('ANTHROPIC_API_KEY', 'test-not-a-key')
     captured = []
     payload = {'summary': 'Esters of benzoic acid.', 'keywords': ['esterification'], 'procedures': [
@@ -165,3 +166,73 @@ def _run_now(doc_id):
     data, model = views_knowledge.analyse(doc)
     doc.summary, doc.extracted, doc.status, doc.analysed_by = data['summary'], {'procedures': data['procedures'], 'keywords': data['keywords']}, 'analysed', model
     doc.save()
+
+
+def test_the_local_model_reads_a_long_document_in_parts_and_answers(world, monkeypatch):
+    from notebook import ai_local
+    ana, eve, project = world
+    monkeypatch.setenv('AI_ASSISTANT', 'on')
+    monkeypatch.delenv('AI_PROVIDER', raising=False)                 # local is the default
+    monkeypatch.delenv('ANTHROPIC_API_KEY', raising=False)
+    calls = []
+
+    def chat(system, user, schema=None, **kw):
+        calls.append((user[:80], schema is not None, user))
+        if schema is ai_local.SUMMARY:
+            return {'summary': 'Esters.'}
+        if schema is ai_local.PROCEDURES:
+            assert 'title' not in schema['properties']['procedures']['items']['properties']   # not asked: copied
+            return {'keywords': ['esterification'], 'procedures': [
+                {'heading': 'Methyl benzoate (2a).', 'conditions': 'reflux',
+                 'compounds': [{'name': 'benzoic acid', 'role': 'reactant'}]},
+                {'heading': 'Ethyl benzoate (9z).', 'conditions': '', 'compounds': []}]}
+        return 'Sulfuric acid in methanol [1].'
+    monkeypatch.setattr(ai_local, 'chat', chat)
+    monkeypatch.setattr(views_knowledge, '_analyse_later', lambda doc_id, user_id: _run_now(doc_id))
+    c = c_for(ana)
+    assert c.get('/api/knowledge/settings/').data['provider'] == 'local'
+    long_text = ('Benzoic acid was esterified with methanol and sulfuric acid under reflux.' + chr(10) * 2) * 800   # ~60,000 characters
+    nmr = '1H NMR (400 MHz, CDCl3) δ 8.04 (d, J = 7.6 Hz, 2H), 3.91 (s, 3H).'
+    long_text = (long_text[:20000] + chr(10) * 2 + 'Methyl benzoate (2a). Benzoic acid (1.22 g) in MeOH was heated; 1.09 g, 81% yield.'
+                 + chr(10) * 2 + nmr + chr(10) * 2 + long_text[20000:])
+    d = add_doc(c, long_text, analyse='true').data
+    doc = KnowledgeDoc.objects.get(pk=d['id'])
+    parts = [u for u, _s, _all in calls if 'Part' in u]
+    assert len(parts) == len(ai_local.parts(ai_local.procedure_text(doc.text))) > 3 and doc.status == 'analysed'
+    assert not any('1H NMR' in whole for _u, schema, whole in calls if schema)       # data paragraphs are not read for procedures
+    procs = doc.extracted['procedures']
+    found = [p for p in procs if p['checked']]
+    assert len(found) == 1 and found[0]['title'] == 'Methyl benzoate (2a)'             # the heading as written, once
+    assert found[0]['yield'] == '81 %' and found[0]['text'].startswith('Methyl benzoate (2a). Benzoic acid (1.22 g)')  # from the text
+    assert [(c['name'], c['role']) for c in found[0]['compounds']] == [('benzoic acid', 'reactant'), ('Methyl benzoate', 'product')]
+    assert [p['title'] for p in procs if not p['checked']] == ['Ethyl benzoate (9z).']  # not in the text: kept, marked
+    a = c.post('/api/knowledge/ask/', {'question': 'Which acid catalysed the esterification with methanol?'}, format='json').data
+    assert a['answer'].startswith('Sulfuric acid') and a['sources'][0]['cited'] is True
+    asked = calls[-1][2]
+    assert len(asked) / ai_local.CHARS_PER_TOKEN + ai_local.ANSWER_LIMIT < ai_local.CONTEXT       # fits the model's window
+
+
+def test_compounds_match_samples_by_name():
+    from notebook.views_knowledge import _named, _norm
+    samples = [_norm('Methyl benzoate, after work-up'), _norm('DEMO2-001-1 crude')]
+    assert _named('methyl benzoate (2a)', samples)
+    assert not _named('benzoate', samples)                 # too short to be sure
+    assert not _named('methanol', [_norm('methanol, dry')])   # common solvents never link
+    assert not _named('ethyl benzoate', samples)
+
+
+def test_names_become_structures_with_opsin():
+    import shutil
+    from notebook import opsin
+    assert opsin.clean('Benzyl-2-(4-fluorophenyl)-9-azapentacyclo[4.3.0.02,5.03,8.04,7]nonane-9- carboxylate (9c).') == \
+        'Benzyl-2-(4-fluorophenyl)-9-azapentacyclo[4.3.0.02,5.03,8.04,7]nonane-9-carboxylate'
+    assert opsin.clean('2n: 3-benzyl-6-fluorobenzo[d][1,2,3]triazin-4(3H)-one') == '3-benzyl-6-fluorobenzo[d][1,2,3]triazin-4(3H)-one'
+    if not shutil.which('java'):
+        pytest.skip('no Java here (the Docker image has it)')
+    ex = opsin.add_structures({'procedures': [{'title': '2n: 3-benzyl-6-fluorobenzo[d][1,2,3]triazin-4(3H)-one',
+                                               'compounds': [{'name': 'methyl 4-nitrobenzoate (2a)', 'role': 'reactant'},
+                                                             {'name': 'Pd/C', 'role': 'catalyst'}]}]})
+    comps = ex['procedures'][0]['compounds']
+    assert comps[0]['inchikey'] == 'YOJAHJGBFDPSDI-UHFFFAOYSA-N'          # methyl 4-nitrobenzoate
+    assert 'inchikey' not in comps[1]                                     # "Pd/C": no structure, no guess
+    assert comps[2]['role'] == 'product' and comps[2]['inchikey'] == 'ITPZASTVSIDOPK-UHFFFAOYSA-N'

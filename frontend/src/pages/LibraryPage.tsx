@@ -6,11 +6,11 @@ import { loadRDKit } from '../rdkit'
 import { track } from '../telemetry'
 
 interface Compound { name: string; role: string; smiles: string; inchikey?: string }
-interface Procedure { title: string; text: string; conditions: string; yield: string; compounds: Compound[] }
+interface Procedure { title: string; text: string; conditions: string; yield: string; compounds: Compound[]; checked?: boolean }
 export interface KDoc { id: number; project: number | null; project_code: string | null; title: string; kind: string; kind_label: string; authors: string
   year: number | null; doi: string; original_name: string; size: number; summary: string; extracted: { procedures?: Procedure[]; keywords?: string[] }
   status: string; error: string; analysed_by: string; analysed_at: string | null; uploaded_by: User; uploaded_at: string; has_text: boolean }
-interface Settings { ai: boolean; model: string | null; admin: boolean }
+interface Settings { ai: boolean; provider: 'local' | 'anthropic' | null; model: string | null; admin: boolean }
 
 const KINDS: [string, string][] = [['paper', 'Paper'], ['thesis', 'Thesis or chapter'], ['procedure', 'Procedure'], ['notes', 'Notes'], ['other', 'Other']]
 
@@ -35,10 +35,13 @@ export default function LibraryPage() {
     <div className="page">
       <div className="page-head"><h1>Library</h1><span className="muted small">the lab's past papers, theses and procedures</span>
         <span className="spacer" />{settings.admin && <button className="small primary" onClick={() => setAdding(!adding)}>＋ Add a document</button>}</div>
-      {settings.ai ? <p className="note small">✦ AI assistant on ({settings.model}): documents an administrator asks it to read, and questions asked here, are sent to
-        Anthropic's API to be read (billed per document and question; see the README).</p>
-        : settings.admin && <p className="muted small">The AI assistant is off: documents are searched and linked by their words and compounds you
-          give. To let Claude read them (procedures and compounds) and answer questions, set AI_ASSISTANT=on and an ANTHROPIC_API_KEY in the server's .env (see the README).</p>}
+      {settings.ai ? (settings.provider === 'local'
+        ? <p className="note small">✦ AI assistant on: {settings.model}, an open model running on the notebook's own server. Documents and questions never leave it.
+          A long document takes a few minutes to read.</p>
+        : <p className="note small">✦ AI assistant on ({settings.model}): documents an administrator asks it to read, and questions asked here, are sent to
+          Anthropic's API to be read (billed per document and question; see the README).</p>)
+        : settings.admin && <p className="muted small">The AI assistant is off: documents are searched and linked by their words. To let a model read them
+          (procedures and compounds) and answer questions, set AI_ASSISTANT=on in the server's .env: it runs on the server itself (see the README).</p>}
       {adding && <AddForm ai={settings.ai} onDone={() => { setAdding(false); load() }} />}
       {settings.ai && <Ask />}
       <form className="row-form" onSubmit={e => { e.preventDefault(); const v = new FormData(e.currentTarget).get('q') as string; setParams(v ? { q: v } : {}) }}>
@@ -89,7 +92,7 @@ function AddForm({ ai, onDone }: { ai: boolean; onDone: () => void }) {
       <label>Who may see it<select value={f.project} onChange={e => set('project', e.target.value)}>
         <option value="">the whole lab</option>{projects.map(p => <option key={p.id} value={p.id}>members of {p.code} only</option>)}</select></label>
       {ai && <label className="inline check"><input type="checkbox" checked={f.analyse} onChange={e => set('analyse', e.target.checked)} /> Let the AI read it
-        (sends the document to Anthropic's API; lists its procedures and compounds)</label>}
+        (lists its procedures and compounds)</label>}
       {error && <p className="error small">{error}</p>}
       <div><button className="primary" disabled={busy}>{busy ? 'Adding…' : 'Add to the library'}</button> <button type="button" className="ghost" onClick={onDone}>Cancel</button></div>
     </form>
@@ -125,13 +128,15 @@ function DocDetail({ d, settings, onChanged }: { d: KDoc; settings: Settings; on
       {d.summary && <p>{d.summary}</p>}
       {d.extracted.keywords?.length ? <p className="small">{d.extracted.keywords.map(k => <span key={k} className="chip" style={{ marginRight: '.3rem' }}>{k}</span>)}</p> : null}
       {d.extracted.procedures?.map((p, i) => (
-        <details key={i} className="lib-proc"><summary><b>{p.title}</b>{p.yield && <span className="muted"> · {p.yield}</span>}</summary>
+        <details key={i} className="lib-proc"><summary><b>{p.title}</b>{p.yield && <span className="muted"> · {p.yield}</span>}
+          {p.checked === false && <span className="error small" title="The model listed it, but its heading was not found in the document: it may be mixed up or invented"> · ⚠ not found in the document</span>}</summary>
           {p.conditions && <p className="small"><b>Conditions:</b> {p.conditions}</p>}
           <p className="small lib-text">{p.text}</p>
           <p className="small">{p.compounds.map((c, j) => <span key={j} className="chip" title={c.smiles || 'no structure given'} style={{ marginRight: '.3rem' }}>
             {c.role}: {c.name}{c.inchikey ? ' ⌬' : ''}</span>)}</p>
         </details>))}
-      {d.extracted.procedures?.length ? <p className="muted small">⌬ = structure known: entries with the same compound link to this document. Read by an AI: check against the original.</p> : null}
+      {d.extracted.procedures?.length ? <p className="muted small">The text of each procedure is copied from the document, and its title and yield are read from it; the
+        conditions and the list of compounds are the AI's reading: check them against the original. ⌬ = structure known.</p> : null}
     </div>
   )
 }

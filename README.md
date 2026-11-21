@@ -187,7 +187,7 @@ the lab's own programs:
   recognition, which sends the sound to its maker (Google, Apple); the notebook only gets the text.
 - **Library** (📚 in the top bar): the lab's past papers, theses, procedures and notes, added by administrators (PDF,
   Word or text; for the whole lab or one project's members). Their text is read and searched; an entry shows the
-  documents it relates to (the same compound, or its words). See *The AI assistant* below for reading them with Claude.
+  documents it relates to (the same compound, or its words). See *The AI assistant* below for having a model read them.
 - **Automatic checks**: `.github/workflows/checks.yml` runs the backend tests, the type check / build and the browser
   tests on GitHub at every push.
 
@@ -358,31 +358,84 @@ off the server. Uploaded files can instead go to S3-compatible storage (`S3_*` i
 
 ## The AI assistant (optional)
 
-The library can let Claude (Anthropic's model `claude-opus-5-5`) read its documents and answer questions about them:
-for each document it writes a summary and lists the procedures it describes, with their conditions, yields and
-compounds (with a SMILES only when the document makes the structure certain; the browser turns those into InChIKeys,
-so entries making the same compound are linked to the document). "✦ Ask" answers a question from the library's most
-related documents and lists them. It is **off** until an administrator sets, in the server's `.env`:
+A model can read the library's documents and answer questions about them: for each document it writes a summary and
+lists the procedures it describes, with their conditions, yields and compounds (with a SMILES only when the document
+makes the structure certain; the browser turns those into InChIKeys, so entries making the same compound are linked
+to the document). "✦ Ask" answers a question from the library's passages most related to it and lists the documents
+it used. It is **off** until an administrator sets `AI_ASSISTANT=on` in the server's `.env`. Two ways to run it:
+
+**On the server itself (`AI_PROVIDER=local`, the default): free, nothing leaves the machine.** An open model, Qwen3
+14B (`LOCAL_MODEL=qwen3:14b`), runs in the `ollama` service on the NVIDIA graphics card (12 GB holds it; this PC's
+RTX 5070 Ti does). A long document is read in parts (below); a 10-page paper takes about a minute, a 100-page SI five to
+eight minutes, a question about 20 seconds. One-time setup on a machine with Docker in WSL (done on this PC):
 
 ```
-AI_ASSISTANT=on
-ANTHROPIC_API_KEY=sk-ant-...        (made at console.anthropic.com; usage is billed to that account)
+# in Debian (WSL), as root: NVIDIA's container toolkit, and the card described to Docker (CDI)
+curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey | gpg --dearmor -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
+curl -fsSL https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list | sed 's#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#g' > /etc/apt/sources.list.d/nvidia-container-toolkit.list
+apt-get update && apt-get install -y nvidia-container-toolkit
+nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml
+# then, in the project folder: start the service and download the model once (9.3 GB)
+docker compose --profile ai up -d ollama
+docker compose exec ollama ollama pull qwen3:14b
 ```
 
-then restarts the backend (`docker compose up -d backend`). What it means:
+`tunnel.ps1` starts the service with the notebook when `AI_ASSISTANT=on`. A cloud server without a graphics card
+cannot run it usefully (a 14B model on a CPU takes many minutes per answer): there, use Claude, or leave the AI off.
+How the library reads a document:
 
-- **Data**: a document an administrator asks it to read (the PDF itself, or its text), and the documents used for a
-  question, are sent to Anthropic's API. Under Anthropic's commercial terms, API data is not used to train its models (check the terms of
-  the account the key belongs to). Do not send documents the
-  lab may not share with an outside service (unpublished work under an agreement, for instance): keep those out of
-  the library, or leave the AI off and use the library's search and linking, which never leave the server.
-- **Cost**: per document and per question, at Anthropic's API prices ($4 per million tokens read, $20 per million
-  written): a 20-page paper is roughly 10–30 US cents to read; a question reads up to five related documents, so from
-  a few cents (short procedures) to about a dollar (whole theses). Each reading and question is in the history (who,
-  which document, which model).
-- **Trust**: what it lists is an AI's reading: the procedures show the text they came from, and an answer the documents
-  it used; check against the original. If the model declines a request, the API retries it on another model
-  (`fallbacks: "default"`); a document it cannot read shows why.
+- **Markdown first**, by the notebook's own reader (`backend/notebook/pdf_markdown.py`, on pdfminer.six, MIT): it
+  takes each character's position, size and font from the PDF and rebuilds paragraphs whole (a PDF stores lines),
+  headings, tables, and two-column pages in reading order; it leaves out running heads, footers, page numbers and the
+  atom labels of drawn schemes, and mends words broken at line ends while keeping the hyphens of chemical names
+  ("tetrahydro-2H-" + "thiopyran"). About 1 s for a 10-page paper, 10–20 s for a 100-page SI.
+- **Procedures**: the model reads the text without the characterisation paragraphs (NMR, HRMS, IR, Rf, m.p.), the
+  reference list, notes and discussion, in parts of 12,000 characters. For each part it lists the start of each
+  procedure's heading, its conditions and what it uses; the notebook finds that heading in the text and copies the
+  procedure from there (text, title, product and yield come from the document, not from the model). Where paragraphs
+  that look like procedures are left after what the model listed (it stops early in a dense part), the part is read
+  again from there. A procedure whose heading cannot be found is shown as "⚠ not found in the document"; section
+  titles, tables and figure captions are left out. Compound names become structures by OPSIN (systematic names only;
+  "Pd/C" or "azepine 8" get none), so entries with the same compound link to the document by structure.
+- **Questions**: the passages are chosen by a search that weighs rare words and compound labels ("2n", "(9)",
+  "GP-3") and prefers the document the question is about, as many as fit the model's window with its thinking; the
+  model thinks, then answers with citations.
+
+Speed: writing is most of the time (the model writes about 20–30 words a second on this laptop's card, less when it
+is hot), so it writes as little as it can: compact JSON, the heading's start rather than all of it, no product (the
+heading names it). `LOCAL_PARALLEL=2` reads two parts at once; it pays only on a card with memory to spare (on this
+12 GB card the model then no longer fits and is slower).
+
+Measured on seven documents (three ACS SIs of 60–101 pages, two Beilstein J. Org. Chem. SIs, a two-column BJOC
+article, an Organic Syntheses procedure) and 19 questions with answers checked in the PDFs:
+
+| | before | now |
+| --- | --- | --- |
+| Questions answered right | 13/13 (ACS SIs only) | 18/19 (the miss gave the yield but not the mass) |
+| Time per question | about 40 s | about 20 s |
+| ACS SI 1 (flow benzotriazinones) | 36 procedures, ~7 min | 34 found in the text, 6 min |
+| ACS SI 2 (azahomocubanes) | 24, ~8 min | 24, 5½ min |
+| ACS SI 3 (iron alkylation) | 58 (with section titles among them), ~16 min | 57, 41 of its 42 numbered compounds, 10 min |
+| BJOC SI, Org. Synth., BJOC article | | 9 procedures, 1 general procedure, the main procedure (56 % yield); 1–2 min each |
+
+Without grounding, the model copied names and yields between similar entries; it is never asked for structures.
+Before this, question prompts were longer than the model's window and Ollama cut their start (the instructions); the
+passages are now sized to fit.
+
+Licences: pdfminer.six and OPSIN are MIT; pypdf (BSD) reads the text of a PDF the Markdown reader cannot lay out.
+
+**Claude, through Anthropic's API (`AI_PROVIDER=anthropic`, with `ANTHROPIC_API_KEY=sk-ant-...`):** Anthropic's model
+`claude-opus-5-5`, which reads a whole PDF at once (figures and tables too) and is more reliable, but:
+
+- **Data**: the documents it reads, and those used for a question, are sent to Anthropic's API. Under Anthropic's
+  commercial terms, API data is not used to train its models (check the terms of the account the key belongs to).
+  Keep out documents the lab may not share with an outside service.
+- **Cost**: billed per use ($4 per million tokens read, $20 per million written): roughly 10–30 US cents per 20-page
+  paper, and from a few cents to about a dollar per question.
+- If the model declines a request, the API retries it on another model (`fallbacks: "default"`).
+
+Either way, each reading and question is in the history (who, which document, which model), and what the model lists
+is an AI's reading: procedures show the text they came from, answers the documents they used.
 
 ## Security
 

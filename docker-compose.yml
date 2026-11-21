@@ -60,7 +60,28 @@ services:
     depends_on:
       - web
 
+  # Optional: the library's AI assistant run on this machine (free, nothing leaves it): Ollama with an open model on
+  # the NVIDIA graphics card. Started with the "ai" profile (tunnel.ps1 does it when .env says AI_PROVIDER=local);
+  # the model is downloaded once into the ollama volume:  docker compose exec ollama ollama pull qwen3:14b
+  # Port 11434 only on this PC (127.0.0.1), for the development backend.
+  ollama:
+    image: ollama/ollama:latest
+    profiles: [ai]
+    restart: unless-stopped
+    environment:
+      OLLAMA_KEEP_ALIVE: 10m             # frees the graphics card 10 minutes after the last request
+      OLLAMA_FLASH_ATTENTION: "1"        # with an 8-bit cache: the 14B model and its context fit in 12 GB, all on the card
+      OLLAMA_KV_CACHE_TYPE: q8_0
+      OLLAMA_NUM_PARALLEL: ${LOCAL_PARALLEL:-1}   # requests at once, each with its own LOCAL_CONTEXT of memory
+    volumes:
+      - ollama:/root/.ollama
+    ports:
+      - "127.0.0.1:11434:11434"
+    devices:
+      - nvidia.com/gpu=all               # the NVIDIA card, described to Docker by CDI (nvidia-ctk cdi generate; see the README)
+
 volumes:
+  ollama:
   pgdata:
   media:
   caddy_data:

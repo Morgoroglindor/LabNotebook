@@ -1,5 +1,6 @@
 // Light / dark / follow-system, as the ◐ button of LC viewer and Xpectra. The choice is kept in this browser.
 import { useEffect, useState } from 'react'
+import { applyPalette } from './palettes'
 
 export type ThemeChoice = 'light' | 'dark' | 'system'
 const KEY = 'labnotebook.theme'
@@ -16,6 +17,7 @@ export function isDark(choice = themeChoice()) {
 
 export function applyTheme(choice = themeChoice()) {
   document.documentElement.dataset.theme = isDark(choice) ? 'dark' : 'light'
+  applyPalette()                                       // the chosen palette, in its light or dark version
   window.dispatchEvent(new Event(EVENT))
 }
 

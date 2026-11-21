@@ -38,6 +38,13 @@ if (-not $keep) {
 Write-Host 'Starting the notebook...'
 Compose up -d --build db backend web | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'docker compose did not start the notebook' }
+# the library's AI assistant on this PC's graphics card, when .env turns it on (AI_ASSISTANT=on, AI_PROVIDER local)
+$envText = Get-Content $envFile -Raw
+if ($envText -match '(?m)^AI_ASSISTANT=(on|1|yes|true)\s*$' -and $envText -notmatch '(?m)^AI_PROVIDER=anthropic') {
+    $ErrorActionPreference = 'Continue'
+    wsl.exe -d Debian -u root --cd "$project" -- docker compose --profile ai up -d ollama 2>&1 | Out-Null
+    $ErrorActionPreference = 'Stop'
+}
 # a backend that was just rebuilt takes a few seconds to answer: wait for it before judging the link
 foreach ($i in 1..60) {
     Compose exec -T backend python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/auth/me/')" | Out-Null

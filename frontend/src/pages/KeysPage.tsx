@@ -4,6 +4,8 @@ import { useAuth } from '../auth'
 import { api, formatDate } from '../api'
 import { useTitle } from '../identity'
 import { dictationOn, dictationSupported, setDictation } from '../dictation'
+import { PALETTES, setPalette, usePalette } from '../palettes'
+import { useDark } from '../theme'
 
 interface Key { id: number; name: string; prefix: string; created_at: string; last_used_at: string | null; revoked_at: string | null; expires_at: string | null }
 
@@ -27,6 +29,7 @@ export default function KeysPage() {
       <div className="page-head"><h1>{user?.name}</h1><span className="muted mono">{user?.username}</span></div>
       <PasswordForm />
       <TwoStep />
+      <Colours />
       <Dictation />
       <h2 className="rule-title" style={{ marginTop: '1.4rem' }}>Access keys</h2>
       <p className="muted">A key lets LC viewer, Xpectra and Kekulex send files and drawings to the notebook in your name (<b>File › Send to notebook</b>).
@@ -165,6 +168,30 @@ function Dictation() {
         {' '}Speak into entries (🎤 in the editor and in bench mode)</label>
       <p className="muted small" style={{ margin: 0 }}>Uses this browser's speech recognition: the sound goes to its maker's service (Google for Chrome and Edge, Apple for Safari)
         to be turned into text. The notebook only receives the text. Set on this device only.</p>
+    </section>
+  )
+}
+
+/** The notebook's colours: 20 palettes, each in a light and a dark version (kept on this device). */
+function Colours() {
+  const current = usePalette()
+  const dark = useDark()
+  return (
+    <section className="card password-form">
+      <h2 className="rule-title">Colours</h2>
+      <div className="palettes" role="radiogroup" aria-label="Colour palette">
+        {PALETTES.map(p => {
+          const t = dark ? p.dark : p.light
+          return (
+            <button key={p.id} type="button" role="radio" aria-checked={current === p.id} className={`palette ${current === p.id ? 'on' : ''}`}
+              onClick={() => setPalette(p.id)} title={p.name}>
+              <span className="palette-swatches"><i style={{ background: t.accent }} /><i style={{ background: t.accent2 }} /><i style={{ background: t.link }} /></span>
+              <span className="palette-name">{p.name}</span>
+            </button>)
+        })}
+      </div>
+      <p className="muted small" style={{ margin: 0 }}>Each has a light and a dark version (the ◐ button switches). Set on this device only; the
+        LC viewer and Xpectra pages keep those programs' colours.</p>
     </section>
   )
 }

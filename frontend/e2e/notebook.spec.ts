@@ -382,7 +382,7 @@ test("status: files unchanged, browser errors reported; what's new shown once", 
   await page.getByLabel('User name').fill('ana')
   await page.getByLabel('Password').fill(PW)
   await page.getByRole('button', { name: 'Log in' }).click()
-  await expect(page.locator('.whats-new')).toContainText('SI builder, plan board')
+  await expect(page.locator('.whats-new')).toContainText('Colours, and a library assistant')
   await page.locator('.whats-new').getByRole('button', { name: 'Got it' }).click()
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible()

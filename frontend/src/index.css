@@ -747,3 +747,12 @@ tr.picked td { background: var(--accent-soft); }
 .lib-add label { display: flex; flex-direction: column; font-size: .85rem; gap: .2rem; }
 .lib-row { display: flex; flex-wrap: wrap; gap: .6rem; } .lib-row .grow { flex: 1; min-width: 12rem; }
 .lib-ask { margin-bottom: 1rem; } .lib-answer { margin-top: .6rem; }
+
+/* -------- colour palettes (Your account) */
+.palettes { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: .45rem; margin-bottom: .6rem; }
+.palette { display: flex; flex-direction: column; align-items: flex-start; gap: .3rem; padding: .45rem .55rem; border: 1px solid var(--border);
+  border-radius: 10px; background: var(--card); color: var(--text); text-align: left; cursor: pointer; }
+.palette:hover { border-color: var(--accent); }
+.palette.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
+.palette-swatches { display: flex; gap: 3px; } .palette-swatches i { width: 1.3rem; height: 1.3rem; border-radius: 4px; display: block; }
+.palette-name { font-size: .82rem; }

@@ -2,10 +2,11 @@
 that newer entries are linked to what the lab already did.
 
 Without AI: the text of each document is read on upload (PDF, Word, text) and searched; an entry shows the documents
-that mention its compounds or words. With the AI assistant (off unless an administrator sets AI_ASSISTANT=on and an
-ANTHROPIC_API_KEY in .env): Claude reads a document and lists its procedures and compounds (with SMILES where the text
-gives the structure), and answers questions about the library, citing the documents. A document is then sent to
-Anthropic's API: the README says what that means.
+that mention its compounds or words. With the AI assistant (AI_ASSISTANT=on in .env) a model reads a document and lists
+its procedures and compounds (with SMILES where the text gives the structure), and answers questions about the
+library, citing the documents. AI_PROVIDER=local (the default) runs an open model on the server itself (ai_local.py:
+free, nothing leaves the machine); AI_PROVIDER=anthropic uses Claude through Anthropic's API (ANTHROPIC_API_KEY; the
+documents are sent to Anthropic, billed per use).
 
     /knowledge/?q=                     the library (members of a document's project, or everyone for lab-wide ones)
     POST /knowledge/                   add a document (administrators): file, title, kind, authors, year, doi, project
@@ -41,8 +42,18 @@ MAX_UPLOAD = 100 * 1024 * 1024
 MAX_TEXT = 600_000                    # characters kept for search (a thesis fits); the AI reads the whole PDF itself
 
 
+def provider():
+    return 'anthropic' if os.environ.get('AI_PROVIDER', 'local').strip().lower() == 'anthropic' else 'local'
+
+
 def ai_on():
-    return os.environ.get('AI_ASSISTANT', '').strip().lower() in ('on', '1', 'yes', 'true') and bool(os.environ.get('ANTHROPIC_API_KEY'))
+    on = os.environ.get('AI_ASSISTANT', '').strip().lower() in ('on', '1', 'yes', 'true')
+    return on and (provider() == 'local' or bool(os.environ.get('ANTHROPIC_API_KEY')))
+
+
+def model_name():
+    from .ai_local import LOCAL_MODEL
+    return f'{LOCAL_MODEL} (on this server)' if provider() == 'local' else MODEL
 
 
 def visible_docs(user):
@@ -55,8 +66,7 @@ def read_text(data, name):
     ext = os.path.splitext(name)[1].lower()
     try:
         if ext == '.pdf':
-            from pypdf import PdfReader
-            return '\n'.join((p.extract_text() or '') for p in PdfReader(io.BytesIO(data)).pages)
+            return pdf_text(data)
         if ext == '.docx':
             from docx import Document
             d = Document(io.BytesIO(data))
@@ -69,6 +79,19 @@ def read_text(data, name):
     except Exception as e:                                         # a damaged file: kept, not read
         log.warning('knowledge: could not read %s: %s', name, e)
     return ''
+
+
+def pdf_text(data):
+    """A PDF's text as Markdown (the notebook's own reader, pdf_markdown.py): paragraphs whole, headings and tables
+    kept, page headers and footers left out, which the AI reads far better than the PDF's broken lines. pypdf's plain
+    text when a PDF cannot be laid out (damaged, or not a text PDF)."""
+    from .pdf_markdown import to_markdown
+    try:
+        return to_markdown(data)
+    except Exception as e:                                       # pdfminer is strict about broken files; pypdf less so
+        log.warning('pdf_markdown: %s; plain text instead', e)
+        from pypdf import PdfReader
+        return '\n'.join((p.extract_text() or '') for p in PdfReader(io.BytesIO(data)).pages)
 
 
 # ---------------------------------------------------------------------------------------------------- AI reading
@@ -111,7 +134,11 @@ def _client():
 
 
 def analyse(doc):
-    """Claude reads the document (the PDF itself, or its text) and returns summary, keywords, procedures."""
+    """The model reads the document and returns summary, keywords, procedures: the local one reads its text in parts;
+    Claude reads the PDF itself (or its text)."""
+    if provider() == 'local':
+        from . import ai_local
+        return ai_local.extract(doc, SYSTEM), model_name()
     if doc.original_name.lower().endswith('.pdf') and doc.file and doc.size <= 30 * 1024 * 1024:
         import base64
         with doc.file.open('rb') as f:
@@ -142,7 +169,8 @@ def _analyse_later(doc_id, user_id):
         try:
             data, model = analyse(doc)
             doc.summary = data.get('summary', '')
-            doc.extracted = {'procedures': data.get('procedures', []), 'keywords': data.get('keywords', [])}
+            from .opsin import add_structures
+            doc.extracted = add_structures({'procedures': data.get('procedures', []), 'keywords': data.get('keywords', [])})
             doc.status, doc.error, doc.analysed_by, doc.analysed_at = 'analysed', '', model, timezone.now()
         except Exception as e:                                     # shown on the document; the file and text stay
             import anthropic
@@ -239,11 +267,11 @@ class KnowledgeViewSet(viewsets.ModelViewSet):
     def analyse(self, request, pk=None):
         _admin(request)
         if not ai_on():
-            raise ValidationError({'detail': 'The AI assistant is off (AI_ASSISTANT and ANTHROPIC_API_KEY in .env).'})
+            raise ValidationError({'detail': 'The AI assistant is off (AI_ASSISTANT=on in .env).'})
         doc = self.get_object()
         doc.status, doc.error = 'analysing', ''
         doc.save(update_fields=['status', 'error'])
-        audit(request.user, 'library document sent to the AI', title=doc.title, model=MODEL)
+        audit(request.user, 'library document read by the AI', title=doc.title, model=model_name())
         _analyse_later(doc.id, request.user.id)
         return Response(KnowledgeSerializer(doc).data)
 
@@ -290,11 +318,13 @@ def related(request):
     keys = {m.get('inchikey', '').split('-')[0] for m in e.molecules or [] if m.get('inchikey')}
     keys |= {s.inchikey.split('-')[0] for s in e.samples.all() if s.inchikey}
     keys.discard('')
+    sample_names = [_norm(s.name) for s in e.samples.all() if s.name]
     out, seen = [], set()
     docs = list(visible_docs(request.user))
     for d in docs:
         for p in (d.extracted or {}).get('procedures', []):
-            hit = [c['name'] for c in p.get('compounds', []) if c.get('inchikey', '').split('-')[0] in keys]
+            hit = [c['name'] for c in p.get('compounds', []) if c.get('inchikey', '').split('-')[0] in keys
+                   or (c.get('role') in ('product', 'reactant') and _named(c.get('name', ''), sample_names))]
             if hit and d.id not in seen:
                 out.append({**_doc_ref(d, f'same compound: {", ".join(sorted(set(hit))[:3])}'), 'procedure': p.get('title', '')})
                 seen.add(d.id)
@@ -314,6 +344,25 @@ def related(request):
     return Response(out[:10])
 
 
+def _norm(name):
+    """'Methyl 4-nitrobenzoate (2a), after work-up' -> 'methyl 4 nitrobenzoate 2a after work up'."""
+    return ' ' + re.sub(r'[^a-z0-9]+', ' ', name.lower()).strip() + ' '
+
+
+COMMON = {'water', 'methanol', 'ethanol', 'acetone', 'toluene', 'hexane', 'ethyl acetate', 'dichloromethane', 'brine',
+          'sodium sulfate', 'magnesium sulfate', 'hydrogen', 'nitrogen', 'argon', 'sulfuric acid', 'hydrochloric acid',
+          'sodium bicarbonate', 'sodium hydrogen carbonate', 'sodium chloride', 'sodium hydroxide', 'potassium carbonate',
+          'triethylamine', 'tetrahydrofuran', 'acetonitrile', 'dimethylformamide', 'dimethyl sulfoxide', 'diethyl ether', 'chloroform',
+          'ammonium chloride', 'silica gel', 'celite', 'palladium on carbon'}
+
+
+def _named(name, sample_names):
+    """Whether a compound named in a document is one of an entry's samples (its whole name inside a sample's name)."""
+    n = re.sub(r'\s*\([^)]*\)', '', name).strip()             # without its number: "methyl 4-nitrobenzoate (2a)"
+    key = _norm(n)
+    return len(key.strip()) >= 10 and key.strip() not in COMMON and any(key in s for s in sample_names)
+
+
 STOP = {'experiment', 'synthesis', 'reaction', 'product', 'sample', 'repeat', 'compound', 'scale', 'crude', 'purified', 'after'}
 
 
@@ -321,7 +370,7 @@ STOP = {'experiment', 'synthesis', 'reaction', 'product', 'sample', 'repeat', 'c
 def ask(request):
     """A question about the lab's past work, answered by the AI from the library documents most related to it."""
     if not ai_on():
-        raise ValidationError({'detail': 'The AI assistant is off (AI_ASSISTANT and ANTHROPIC_API_KEY in .env).'})
+        raise ValidationError({'detail': 'The AI assistant is off (AI_ASSISTANT=on in .env).'})
     if request.auth is not None:
         raise PermissionDenied('Ask from the notebook page.')
     question = (request.data.get('question') or '').strip()[:2000]
@@ -337,6 +386,16 @@ def ask(request):
     docs = [d for _s, d in sorted(docs, key=lambda x: -x[0])[:5]]
     if not docs:
         return Response(dict(answer='No document of the library mentions this. Try other words, or add the documents first.', sources=[]))
+    if provider() == 'local':
+        from . import ai_local
+        try:
+            answer, used = ai_local.ask(question, docs)
+        except ai_local.LocalAIError as e:
+            return Response({'detail': str(e)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        if answer is None:
+            return Response(dict(answer='No passage of the library answers this. Try other words.', sources=[]))
+        audit(request.user, 'library question', question=question[:300], documents=[d.id for d, _c in used], model=model_name())
+        return Response(dict(answer=answer, sources=[dict(id=d.id, title=d.title, year=d.year, cited=c) for d, c in used]))
     content = [{'type': 'document', 'source': {'type': 'text', 'media_type': 'text/plain', 'data': d.text[:150_000]},
                 'title': f'[{i + 1}] {d.title}' + (f' ({d.year})' if d.year else ''), 'citations': {'enabled': True}}
                for i, d in enumerate(docs)]
@@ -367,4 +426,4 @@ def ask(request):
 
 @api_view(['GET'])
 def settings_view(request):
-    return Response(dict(ai=ai_on(), model=MODEL if ai_on() else None, admin=request.user.is_staff))
+    return Response(dict(ai=ai_on(), provider=provider() if ai_on() else None, model=model_name() if ai_on() else None, admin=request.user.is_staff))

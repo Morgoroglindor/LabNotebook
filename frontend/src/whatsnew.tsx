@@ -7,6 +7,12 @@ import { useTitle } from './identity'
 export interface Release { id: number; date: string; title: string; items: string[] }
 
 export const RELEASES: Release[] = [
+  { id: 6, date: '2026-11-21', title: 'Colours, and a library assistant on the lab’s own server', items: [
+    '🎨 Colours in Your account: 20 palettes for the notebook, each with a light and a dark version.',
+    '📚 Library: the AI assistant now runs on the lab’s server (nothing leaves it). It reads PDFs with their paragraphs, tables and two-column pages in order, checks each procedure and yield against the document (⚠ marks what it could not find), and answers questions from the right passages.',
+    '⏱ Reading is faster: a 10-page paper in about a minute, a long SI in a few, a question in about 20 seconds.',
+    '⌬ Compounds named systematically in a document get their exact structure, so entries with the same compound link to it.',
+  ] },
   { id: 5, date: '2026-11-21', title: 'SI builder, plan board, bench mode, the lab library', items: [
     '📑 SI on a project: pick entries, number the compounds, get the Supporting Information as one Word file.',
     '🗂 Plan in the top bar: the week’s experiments as cards; Start one and it becomes the day’s entry with the plan in it.',
