@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, canWrite, formatDate, formatSize, type Dataset, type Project, type Sample } from '../api'
 import DatasetView, { programOf } from '../components/DatasetView'
 import { useTitle } from '../identity'
+import { asHtml, asText, characterize, type CharLine } from '../characterize'
 
 export default function SamplePage() {
   const { id } = useParams()
@@ -130,6 +131,7 @@ export default function SamplePage() {
           </div>
         )}
       </section>
+      <CharacterisationBox sample={sample} datasets={datasets} />
       {selected && <DatasetView key={selected} id={selected} write={write} onChanged={loadDatasets} />}
     </div>
   )
@@ -150,4 +152,29 @@ function headline(d: Dataset) {
   }
   if (s.kind === 'kinetics') return `${s.count} kinetics columns`
   return ''
+}
+
+/** The paragraph for a thesis or the SI, from this sample's data and structure: copied as text, or for Word (with
+ *  sub- and superscripts and bold labels). Made again from the data each time, so it always matches it. */
+function CharacterisationBox({ sample, datasets }: { sample: Sample; datasets: Dataset[] }) {
+  const [lines, setLines] = useState<CharLine[] | null>(null)
+  const [copied, setCopied] = useState('')
+  const key = datasets.map(d => `${d.id}:${d.status}`).join(',') + sample.smiles + sample.appearance
+  useEffect(() => { characterize(datasets, { smiles: sample.smiles, appearance: sample.appearance }).then(setLines).catch(() => setLines([])) }, [key])  // eslint-disable-line react-hooks/exhaustive-deps
+  if (!lines?.length) return null
+  async function copy(kind: 'text' | 'word') {
+    if (kind === 'word' && 'ClipboardItem' in window) {
+      await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([asHtml(lines!)], { type: 'text/html' }), 'text/plain': new Blob([asText(lines!)], { type: 'text/plain' }) })])
+    } else await navigator.clipboard.writeText(asText(lines!))
+    setCopied(kind); setTimeout(() => setCopied(''), 2000)
+  }
+  return (
+    <section className="card characterisation">
+      <div className="section-head"><h2 className="rule-title">Characterisation</h2>
+        <span><button className="small" onClick={() => copy('word')} title="With sub- and superscripts and bold labels, for Word or Google Docs">{copied === 'word' ? 'Copied' : 'Copy for Word'}</button>{' '}
+          <button className="small ghost" onClick={() => copy('text')}>{copied === 'text' ? 'Copied' : 'Copy as text'}</button></span></div>
+      <p className="char-text">{lines.map((l, i) => <span key={i}><b>{l.label}:</b> {l.text} </span>)}</p>
+      <p className="muted small" style={{ margin: 0 }}>From this sample's data files{sample.smiles ? ' and structure' : ''}; check it, and add what the notebook does not hold (NMR, melting point, solvent of the UV-vis).</p>
+    </section>
+  )
 }

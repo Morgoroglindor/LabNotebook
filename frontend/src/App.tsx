@@ -4,6 +4,7 @@ import { useAuth } from './auth'
 import Bell from './components/Bell'
 import FeedbackButton from './components/FeedbackButton'
 import TimerTray from './components/TimerTray'
+import ScanButton from './components/ScanButton'
 import Shortcuts from './components/Shortcuts'
 import FeedbackPage from './pages/FeedbackPage'
 import ComparePage from './pages/ComparePage'
@@ -43,6 +44,7 @@ export default function App() {
           <SearchBox />
           <span className="spacer" />
           <TimerTray />
+          <ScanButton />
           <FeedbackButton />
           <Bell />
           {user.is_staff && <Link to="/accounts" className="button ghost small" title="Make accounts, reset passwords">Accounts</Link>}
@@ -65,6 +67,7 @@ export default function App() {
           <Route path="/search" element={<SearchPage />} />
           <Route path="/p/:id/summary" element={<SummaryPage />} />
           <Route path="/s/:id/label" element={<LabelPage />} />
+          <Route path="/labels" element={<LabelPage />} />
           <Route path="/calibrations/:id" element={<CalibrationPage />} />
           <Route path="/status" element={<StatusPage />} />
           <Route path="/keys" element={<KeysPage />} />

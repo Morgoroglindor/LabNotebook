@@ -1,3 +1,4 @@
+import QRCode from 'qrcode'
 import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '../auth'
 import { api, formatDate } from '../api'
@@ -24,6 +25,7 @@ export default function KeysPage() {
     <div className="page">
       <div className="page-head"><h1>{user?.name}</h1><span className="muted mono">{user?.username}</span></div>
       <PasswordForm />
+      <TwoStep />
       <h2 className="rule-title" style={{ marginTop: '1.4rem' }}>Access keys</h2>
       <p className="muted">A key lets LC viewer, Xpectra and Kekulex send files and drawings to the notebook in your name (<b>File › Send to notebook</b>).
         Make one per computer; revoke it if the computer is lost or shared. The program asks for the notebook's address
@@ -80,5 +82,71 @@ function PasswordForm() {
         <span className="muted small"> At least 8 characters, not a common password, not like your name.</span></div>
       {msg && <p className={msg.ok ? 'ok small' : 'error small'}>{msg.text}</p>}
     </form>
+  )
+}
+
+/** Two-step login: after the password, a 6-digit code from an authenticator app on the phone. Recommended for
+ *  administrators, since the notebook can be reached from the internet. */
+function TwoStep() {
+  const [st, setSt] = useState<{ enabled: boolean; enabled_at: string | null; recovery_left: number } | null>(null)
+  const [setup, setSetup] = useState<{ secret: string; qr: string } | null>(null)
+  const [code, setCode] = useState('')
+  const [codes, setCodes] = useState<string[] | null>(null)
+  const [msg, setMsg] = useState('')
+  const load = () => api.get<typeof st>('auth/two-factor/').then(setSt)
+  useEffect(() => { load() }, [])
+  async function start() {
+    setMsg('')
+    const r = await api.post<{ secret: string; uri: string }>('auth/two-factor/', {})
+    setSetup({ secret: r.secret, qr: await QRCode.toDataURL(r.uri, { margin: 1, width: 220 }) }); setCode('')
+  }
+  async function confirmCode(e: FormEvent) {
+    e.preventDefault(); setMsg('')
+    try {
+      const r = await api.post<{ recovery_codes: string[] }>('auth/two-factor/', { code })
+      setCodes(r.recovery_codes); setSetup(null); load()
+    } catch (err) { setMsg((err as Error).message) }
+  }
+  async function off() {
+    const password = prompt('Your password, to turn two-step login off:')
+    if (!password) return
+    try { await api.del('auth/two-factor/', { password }); setCodes(null); load() } catch (err) { alert((err as Error).message) }
+  }
+  if (!st) return null
+  return (
+    <section className="card password-form">
+      <h2 className="rule-title">Two-step login {st.enabled && <span className="chip accent">on</span>}</h2>
+      {codes && (
+        <div className="note">
+          <b>Two-step login is on.</b> Keep these recovery codes somewhere safe (printed, or in a password manager): each one
+          logs you in once if the phone is lost. They are shown only now.
+          <pre className="recovery-codes">{codes.join('\n')}</pre>
+          <button className="small" onClick={() => navigator.clipboard.writeText(codes.join('\n'))}>Copy</button>{' '}
+          <button className="small ghost" onClick={() => setCodes(null)}>I kept them</button>
+        </div>
+      )}
+      {st.enabled ? (
+        <p className="small">On since {formatDate(st.enabled_at!)}: logging in asks for the code from your authenticator app after the password.
+          {' '}{st.recovery_left} recovery code{st.recovery_left === 1 ? '' : 's'} left. <button className="small ghost" onClick={off}>Turn off</button></p>
+      ) : setup ? (
+        <form className="twostep-setup" onSubmit={confirmCode}>
+          <img src={setup.qr} alt="QR code for the authenticator app" width={220} height={220} />
+          <div>
+            <ol className="small">
+              <li>Open an authenticator app on your phone (Google Authenticator, Microsoft Authenticator, Aegis, 1Password …).</li>
+              <li>Add an account by scanning this code (or type the key: <code className="mono">{setup.secret.replace(/(.{4})/g, '$1 ').trim()}</code>).</li>
+              <li>Type the 6-digit code it shows:</li>
+            </ol>
+            <input value={code} onChange={e => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" placeholder="123 456" className="code-input" autoFocus />
+            {' '}<button className="primary" disabled={code.replace(/\D/g, '').length !== 6}>Turn on</button>
+            {' '}<button type="button" className="ghost" onClick={() => setSetup(null)}>Cancel</button>
+            {msg && <p className="error small">{msg}</p>}
+          </div>
+        </form>
+      ) : (
+        <p className="small">Off. With it on, a stolen or guessed password is not enough to log in: the notebook also asks for a code from your phone.
+          Recommended for administrators. <button className="small primary" onClick={start}>Set it up</button></p>
+      )}
+    </section>
   )
 }

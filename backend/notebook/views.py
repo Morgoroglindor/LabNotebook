@@ -6,7 +6,7 @@ import shutil
 import tempfile
 
 from django.conf import settings
-from django.contrib.auth import authenticate, get_user_model, login, logout
+from django.contrib.auth import get_user_model, logout
 from django.core.files import File
 from django.db import transaction
 from django.db.models import Count, Q
@@ -70,17 +70,6 @@ def me(request):
     """Who is logged in (or null); also sets the CSRF cookie the browser app sends back on every change."""
     get_token(request)
     return Response({'user': UserSerializer(request.user).data if request.user.is_authenticated else None})
-
-
-@api_view(['POST'])
-@permission_classes([AllowAny])
-def login_view(request):
-    user = authenticate(request, username=request.data.get('username', ''), password=request.data.get('password', ''))
-    if user is None:
-        return Response({'detail': 'Wrong user name or password.'}, status=status.HTTP_400_BAD_REQUEST)
-    login(request, user)
-    audit(user, 'login')
-    return Response({'user': UserSerializer(user).data})
 
 
 @api_view(['POST'])

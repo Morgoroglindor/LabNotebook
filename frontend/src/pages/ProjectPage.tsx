@@ -8,8 +8,10 @@ import { useTitle } from '../identity'
 import { DataTab, NewEntryButton, TemplatesTab } from '../components/ProjectTabs'
 import ReactionsTab from '../components/ReactionsTab'
 import DashboardTab from '../components/DashboardTab'
+import ScreeningTab from '../components/ScreeningTab'
+import ReferencesTab from '../components/ReferencesTab'
 
-type Tab = 'experiments' | 'dashboard' | 'reactions' | 'samples' | 'data' | 'structures' | 'templates' | 'history' | 'members'
+type Tab = 'experiments' | 'dashboard' | 'reactions' | 'screening' | 'references' | 'samples' | 'data' | 'structures' | 'templates' | 'history' | 'members'
 
 export default function ProjectPage() {
   const { id } = useParams()
@@ -49,8 +51,8 @@ export default function ProjectPage() {
           onBlur={e => rename('description', e.target.value)} onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
       ) : project.description && <p className="muted" style={{ marginTop: 0 }}>{project.description}</p>}
       <nav className="tabs">
-        {([['experiments', `Notebook (${project.experiment_count})`], ['dashboard', 'Dashboard'], ['reactions', 'Reactions'], ['samples', `Samples (${project.sample_count})`], ['data', 'Data'],
-          ['structures', 'Structure search'], ['templates', 'Templates'], ['history', 'History'], ['members', 'Members']] as [Tab, string][]).map(([t, label]) => (
+        {([['experiments', `Notebook (${project.experiment_count})`], ['dashboard', 'Dashboard'], ['reactions', 'Reactions'], ['screening', 'Screening'], ['samples', `Samples (${project.sample_count})`], ['data', 'Data'],
+          ['structures', 'Structure search'], ['references', 'References'], ['templates', 'Templates'], ['history', 'History'], ['members', 'Members']] as [Tab, string][]).map(([t, label]) => (
           <button key={t} className={tab === t ? 'tab active' : 'tab'} onClick={() => setTab(t)}>{label}</button>
         ))}
       </nav>
@@ -58,6 +60,8 @@ export default function ProjectPage() {
       {tab === 'samples' && <Samples project={project} write={write} />}
       {tab === 'dashboard' && <DashboardTab project={project} />}
       {tab === 'reactions' && <ReactionsTab project={project} />}
+      {tab === 'screening' && <ScreeningTab project={project} />}
+      {tab === 'references' && <ReferencesTab project={project} />}
       {tab === 'data' && <DataTab project={project} />}
       {tab === 'structures' && <StructureSearch projectId={project.id} />}
       {tab === 'templates' && <TemplatesTab project={project} />}
@@ -178,6 +182,7 @@ function Samples({ project, write }: { project: Project; write: boolean }) {
   const [name, setName] = useState('')
   const [smiles, setSmiles] = useState('')
   const [error, setError] = useState('')
+  const [picked, setPicked] = useState<number[]>([])
   const load = () => api.get<Sample[]>(`samples/?project=${project.id}`).then(setItems)
   useEffect(() => { load() }, [project.id])
 
@@ -200,12 +205,19 @@ function Samples({ project, write }: { project: Project; write: boolean }) {
         </form>
       )}
       {error && <p className="error">{error}</p>}
+      {!!items?.length && <div className="row-actions">
+        <Link className={`button small ${picked.length ? 'primary' : ''}`} to={`/labels?ids=${(picked.length ? picked : items.map(s => s.id)).join(',')}`}
+          title="A sheet of vial labels with QR codes">🏷 Print labels ({picked.length || 'all'})</Link>
+        {picked.length > 0 && <button className="small ghost" onClick={() => setPicked([])}>Clear</button>}</div>}
       {items === null ? <p className="muted">Loading…</p> : items.length === 0 ? <p className="muted">No samples yet.</p> : (
         <table className="list">
-          <thead><tr><th>Code</th><th>Name</th><th>From</th><th>Data files</th></tr></thead>
+          <thead><tr><th style={{ width: '1.6rem' }}><input type="checkbox" aria-label="Pick all" checked={picked.length === items.length}
+            onChange={e => setPicked(e.target.checked ? items.map(s => s.id) : [])} /></th><th>Code</th><th>Name</th><th>From</th><th>Data files</th></tr></thead>
           <tbody>
             {items.map(s => (
               <tr key={s.id}>
+                <td><input type="checkbox" aria-label={`Pick ${s.code}`} checked={picked.includes(s.id)}
+                  onChange={e => setPicked(p => (e.target.checked ? [...p, s.id] : p.filter(x => x !== s.id)))} /></td>
                 <td><Link to={`/s/${s.id}`} className="code">{s.code}</Link></td>
                 <td><Link to={`/s/${s.id}`}>{s.name || <span className="muted">(no name)</span>}</Link></td>
                 <td>{s.experiment ? <Link to={`/e/${s.experiment}`}>{s.experiment_code}</Link> : <span className="muted">project</span>}</td>

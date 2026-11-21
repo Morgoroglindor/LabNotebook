@@ -16,6 +16,8 @@ def plain_text(doc):
             return n.get('text', '')
         if n.get('type') == 'hardBreak':
             return ' '
+        if n.get('type') == 'citation':
+            return citation_text(n.get('attrs') or {})
         return ''.join(inline(c) for c in n.get('content') or [])
 
     def walk(n):
@@ -30,6 +32,8 @@ def plain_text(doc):
             lines.append(f"[data: {(n.get('attrs') or {}).get('name', '')}]")
         elif t == 'timer':
             lines.append(timer_line(n.get('attrs') or {}))
+        elif t == 'solution':
+            lines.append(solution_line(n.get('attrs') or {}))
         else:
             for c in n.get('content') or []:
                 walk(c)
@@ -95,6 +99,17 @@ def timer_line(a):
     except (KeyError, TypeError, ValueError):
         out += ', not started'
     return out + (f", {a['by']}" if a.get('by') else '') + ']'
+
+
+def citation_text(a):
+    """'(Smith et al. 2021, doi:10.1021/jacs.1c01234)': the DOI stays in the words, so search and the reference list
+    find the entries citing a paper."""
+    return f"({a.get('label') or 'ref'}, doi:{a.get('doi', '')})"
+
+
+def solution_line(a):
+    """'[solution: 10 mM benzoic acid in MeCN, 25 mL: weigh 30.53 mg (M 122.12 g/mol)]' for search and archives."""
+    return f"[solution: {a.get('summary') or a.get('label') or ''}]"
 
 
 def strip_for_repeat(doc):

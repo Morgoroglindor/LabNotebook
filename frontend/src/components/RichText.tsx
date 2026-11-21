@@ -8,6 +8,7 @@ import { api, type Dataset } from '../api'
 import { useNavigate } from 'react-router-dom'
 import { CodeLinks } from '../editor/codeLinks'
 import { DatasetEmbed, DateStamp, FileEmbed, Timer } from '../editor/nodes'
+import { Citation, Solution } from '../editor/blocks'
 import { parseTimer } from '../timers'
 
 interface Props {
@@ -16,6 +17,8 @@ interface Props {
   editable?: boolean
   /** The entry files are attached to (uploading needs it); without it the file button is hidden. */
   experimentId?: number
+  /** The project, for citations (its References keep the papers); without it the Cite button is hidden. */
+  projectId?: number
   /** The instrument files of the entry's samples, for "Insert data". */
   datasets?: Dataset[]
   author?: string
@@ -42,7 +45,7 @@ async function uploadFiles(experimentId: number, files: File[]) {
 
 /** The text of an entry: headings, lists, tables, sub- and superscript (H₂O, ¹H NMR), strike-through for corrections
  *  (as in a paper notebook: cross out, never erase), date stamps, files and instrument data placed in the text. */
-export default function RichText({ value, onChange, editable = true, experimentId, datasets = [], author = '', onEditor, minHeight }: Props) {
+export default function RichText({ value, onChange, editable = true, experimentId, projectId, datasets = [], author = '', onEditor, minHeight }: Props) {
   const [busy, setBusy] = useState('')
   const [pickData, setPickData] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -57,14 +60,14 @@ export default function RichText({ value, onChange, editable = true, experimentI
     try {
       const nodes = await uploadFiles(expRef.current, files)
       const chain = editor.chain().focus()
-      ;(pos !== undefined ? chain.insertContentAt(pos, nodes) : chain.insertContent(nodes)).run()
+      ;(pos !== undefined ? chain.insertContentAt(pos, nodes) : chain.insertContent(nodes)).setMeta('userEdit', true).run()   // saved even if the editor lost focus (camera, file dialog)
     } catch (e) {
       alert(`Upload failed: ${(e as Error).message}`)
     } finally { setBusy('') }
   }
 
   const editor = useEditor({
-    extensions: [StarterKit, Subscript, Superscript, TableKit.configure({ table: { resizable: true } }), FileEmbed, DatasetEmbed, DateStamp, Timer,
+    extensions: [StarterKit, Subscript, Superscript, TableKit.configure({ table: { resizable: true } }), FileEmbed, DatasetEmbed, DateStamp, Timer, Citation, Solution,
       CodeLinks.configure({ navigate })],
     content: isEmptyDoc(value) ? '' : (value as JSONContent),
     editable,
@@ -92,6 +95,7 @@ export default function RichText({ value, onChange, editable = true, experimentI
   editorRef.current = editor
   useEffect(() => { editor?.setEditable(editable) }, [editor, editable])
   useEffect(() => { if (editor) (editor.storage as any).timerAuthor = { name: author } }, [editor, author])
+  useEffect(() => { if (editor) (editor.storage as any).entry = { experimentId } }, [editor, experimentId])
   useEffect(() => { onEditor?.(editor); return () => onEditor?.(null) }, [editor])   // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!editor) return null
@@ -100,7 +104,7 @@ export default function RichText({ value, onChange, editable = true, experimentI
   )
   const c = () => editor.chain().focus()
   const inTable = editor.isActive('table')
-  const stamp = () => c().insertContent([{ type: 'dateStamp', attrs: { date: new Date().toISOString(), author } }, { type: 'paragraph' }]).run()
+  const stamp = () => c().insertContent([{ type: 'dateStamp', attrs: { date: new Date().toISOString(), author } }, { type: 'paragraph' }]).setMeta('userEdit', true).run()
 
   return (
     <div className={editable ? 'richtext' : 'richtext readonly'}>
@@ -132,6 +136,17 @@ export default function RichText({ value, onChange, editable = true, experimentI
             if (t) c().insertContent([{ type: 'timer', attrs: { label: t.label, minutes: t.minutes } }, { type: 'paragraph' }]).setMeta('userEdit', true).run()
             else alert('Write a duration too, e.g. "Reflux 3 h" or "Stir 45 min".')
           })}
+          {b('⚗ Solution', 'Work out a solution or a dilution in the text: what to weigh or pipette, kept with its numbers', false, () =>
+            c().insertContent([{ type: 'solution' }, { type: 'paragraph' }]).setMeta('userEdit', true).run())}
+          {projectId && b('❞ Cite', 'Cite a paper by its DOI: "(Smith et al. 2021)" in the text, and the full reference in the project\'s References', false, async () => {
+            const doi = prompt('DOI of the paper (e.g. 10.1021/jacs.1c01234, or its doi.org link):')
+            if (!doi?.trim()) return
+            setBusy('Looking the DOI up…')
+            try {
+              const r = await api.post<{ doi: string; short: string }>('references/', { project: projectId, doi })
+              c().insertContent([{ type: 'citation', attrs: { doi: r.doi, label: r.short } }, { type: 'text', text: ' ' }]).setMeta('userEdit', true).run()
+            } catch (e) { alert((e as Error).message) } finally { setBusy('') }
+          })}
           {experimentId && b('📎 File', 'Place a file in the text (images show in the page). You can also paste or drop files.', false, () => fileInput.current?.click())}
           {experimentId && b('📷 Photo', 'Take a photo (on a phone or tablet the camera opens) and place it in the text', false, () => photoInput.current?.click())}
           {b('📈 Data', 'Place an instrument file of this entry\'s samples in the text', pickData, () => setPickData(v => !v), !datasets.length)}
@@ -150,7 +165,7 @@ export default function RichText({ value, onChange, editable = true, experimentI
         <div className="data-picker">
           <span className="muted small">Place in the text:</span>
           {datasets.map(d => (
-            <button key={d.id} className="small" onClick={() => { c().insertContent([{ type: 'datasetEmbed', attrs: { id: d.id, name: d.original_name } }, { type: 'paragraph' }]).run(); setPickData(false) }}>
+            <button key={d.id} className="small" onClick={() => { c().insertContent([{ type: 'datasetEmbed', attrs: { id: d.id, name: d.original_name } }, { type: 'paragraph' }]).setMeta('userEdit', true).run(); setPickData(false) }}>
               <span className={`app-dot ${d.technique === 'lc' ? 'lc' : d.status === 'parsed' ? 'xp' : 'none'}`} />{d.sample_code} · {d.original_name}
             </button>
           ))}

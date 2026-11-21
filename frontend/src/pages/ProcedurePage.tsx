@@ -1,4 +1,5 @@
 import type { JSONContent } from '@tiptap/react'
+import { characterize as characterizeData } from '../characterize'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api, ApiError, canWrite, formulaText, longDay, type Dataset, type Experiment, type Molecule, type Project } from '../api'
@@ -271,28 +272,9 @@ function amountRow(c: Column, name: string) {
   }
 }
 
-/** One line per instrument file of the entry's samples: HPLC retention time and area %, MS m/z, lambda max. */
+/** One line per kind of instrument data of the entry's samples (characterize.ts, shared with the sample page). */
 async function characterize(datasets: Dataset[]): Promise<Characterization[]> {
-  const out: Characterization[] = []
-  for (const d of datasets.filter(x => x.status === 'parsed')) {
-    const s = d.summary
-    if (s.kind === 'chromatogram' && s.main_peak) {
-      out.push({ label: `HPLC (${s.channel_nm ? `${s.channel_nm} nm` : 'TIC'})`, parts: [text(`tR ${s.main_peak.rt.toFixed(2)} min, ${s.main_peak.area_pct.toFixed(1)} % area.`)] })
-      if (s.has_ms) {
-        try {
-          const v = await api.get<any>(`datasets/${d.id}/lc/`)
-          const top = v.ms?.labels?.[0]
-          if (top) out.push({ label: 'MS', parts: [text(`m/z ${top.mz.toFixed(1)} (at ${v.ms.t.toFixed(2)} min).`)] })
-        } catch { /* no MS line */ }
-      }
-    } else if (s.kind === 'spectra' && s.traces?.length) {
-      const t = s.traces[0]
-      if (t.kind === 'fluorescence' && t.lambda_max) out.push({ label: `Fluorescence (λex ${t.excitation_nm ?? '?'} nm)`, parts: [text(`λem ${t.lambda_max.toFixed(0)} nm.`)] })
-      else if (t.lambda_max) out.push({ label: 'UV-vis', parts: [text(`λmax ${t.lambda_max.toFixed(0)} nm${s.count > 1 ? ` (${s.count} spectra)` : ''}.`)] })
-    }
-  }
-  const rank = (c: Characterization) => (/HPLC/.test(c.label) ? 0 : c.label === 'MS' ? 1 : /UV/.test(c.label) ? 2 : 3)
-  return out.sort((a, b) => rank(a) - rank(b))
+  return (await characterizeData(datasets)).map(l => ({ label: l.label, parts: [text(l.text)] }))
 }
 
 function toUnicode(f: string) { return /^(?:[A-Z][a-z]?\d*|\(|\)\d*)+$/.test(f) ? f.replace(/\d/g, d => SUB[Number(d)]) : f }

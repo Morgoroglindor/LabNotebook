@@ -391,6 +391,7 @@ def _addresses():
 
 @api_view(['GET'])
 def status_view(request):
+    from .security import logins_for_status
     if not request.user.is_staff:
         raise PermissionDenied('For lab administrators.')
     media = Path(settings.MEDIA_ROOT)
@@ -413,6 +414,7 @@ def status_view(request):
         disk=dict(total=disk.total, free=disk.free, media=_dir_size(media) if media.exists() else 0),
         database=dict(engine=db['ENGINE'].rsplit('.', 1)[-1], size=db_size),
         backups=backups, storage='S3' if os.environ.get('S3_BUCKET') else 'disk', addresses=_addresses(),
+        logins=logins_for_status(),
         counts=dict(projects=visible_projects(request.user).count(), entries=Experiment.objects.count(),
                     datasets=Dataset.objects.count(), events=AuditEvent.objects.count(),
                     users=request.user.__class__.objects.filter(is_active=True).count()),

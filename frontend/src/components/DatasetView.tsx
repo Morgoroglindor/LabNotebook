@@ -3,6 +3,7 @@ import { api, formatDate, formatSize, type Dataset } from '../api'
 import Plot from './Plot'
 import LCView from './viewers/LCView'
 import XpectraView from './viewers/XpectraView'
+import SimilarSpectra from './SimilarSpectra'
 
 /** Which desktop program a file opens in: LC viewer for chromatograms, Xpectra for spectra and kinetics. */
 export function programOf(d: Pick<Dataset, 'status' | 'technique'>): 'lc' | 'xp' | null {
@@ -18,6 +19,7 @@ export default function DatasetView({ id, write, onChanged }: { id: number; writ
   const [d, setD] = useState<Dataset | null>(null)
   const [busy, setBusy] = useState(false)
   const [showInfo, setShowInfo] = useState(false)
+  const [similar, setSimilar] = useState(false)
   const [version, setVersion] = useState(0)                 // remounts the viewer after "Read again"
   useEffect(() => { setD(null); api.get<Dataset>(`datasets/${id}/`).then(setD) }, [id])
   if (!d) return <div className="program"><div className="program-body muted">Opening…</div></div>
@@ -40,6 +42,8 @@ export default function DatasetView({ id, write, onChanged }: { id: number; writ
         </span>
         <span className="file" title={d.original_name}>· {d.original_name}</span>
         <span className="spacer" />
+        {(d.preview?.plots || []).some(pl => /wavelength/i.test(pl.xlabel)) && <button className={`small ${similar ? '' : 'ghost'}`} onClick={() => setSimilar(v => !v)}
+          title="Spectra in your projects with the same shape: a known compound or impurity">≈ Similar</button>}
         <button className="small ghost" onClick={() => setShowInfo(v => !v)}>{showInfo ? 'Hide' : 'File'} info</button>
         {prog && <a className="button small" href={`${prog === 'lc' ? 'lcviewer' : 'xpectra'}://open?server=${encodeURIComponent(location.origin)}&dataset=${d.id}`}
           title={`Open the raw file in ${p!.name} on this computer (it fetches the file with your access key; see “Access keys”)`}>↗ Open in {p!.name}</a>}
@@ -61,6 +65,7 @@ export default function DatasetView({ id, write, onChanged }: { id: number; writ
             </dl>
           </div>
         )}
+        {similar && <SimilarSpectra id={d.id} />}
         {d.status === 'reading' && <p className="note">⏳ This file is large and is being read in the background; this page updates when it is done.</p>}
         {d.status === 'failed' && <p className="error">Could not be read: {d.error}. The file is stored unchanged; it can be downloaded, or read again when a reader supports it.</p>}
         {prog === 'lc' && <LCView key={version} ds={d} />}

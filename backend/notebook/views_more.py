@@ -213,6 +213,10 @@ class NotificationViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
 FILTER = re.compile(r'\b(purity|area|lmax|λmax|rt|em)\s*(>=|<=|>|<|:|=)\s*(\d+(?:[.,]\d+)?)(?:\s*-\s*(\d+(?:[.,]\d+)?))?', re.I)
 
 
+OUTCOME = re.compile(r'\b(outcome|reason):("[^"]*"|\S+)', re.I)        # outcome:failed, reason:"side products"
+OUTCOME_WORDS = {'worked': 'worked', 'ok': 'worked', 'partly': 'partly', 'partial': 'partly', 'failed': 'failed', 'fail': 'failed'}
+
+
 def _results_match(d, filters):
     """Does a dataset's summary meet every result filter? purity / area: main peak area %; rt: main peak time (±0.2 min
     with ':'); lmax: lambda max of a spectrum (±5 nm with ':'); em: fluorescence emission maximum."""
@@ -242,14 +246,32 @@ def _results_match(d, filters):
     return True
 
 
+def all_words_entries(qs, words):
+    for w in words:
+        qs = qs.filter(Q(title__icontains=w) | Q(text__icontains=w) | Q(smiles__icontains=w) | Q(inchikeys__icontains=w))
+    return qs
+
+
 @api_view(['GET'])
 def search(request):
     q = (request.query_params.get('q') or '').strip()
+    outcome = [(k.lower(), v.strip('"').lower()) for k, v in OUTCOME.findall(q)]
+    q = OUTCOME.sub(' ', q)
     filters = FILTER.findall(q)
     words = [w for w in FILTER.sub(' ', q).split() if w]
     projects = visible_projects(request.user)
-    out = dict(entries=[], samples=[], data=[], files=[], filters=[f'{k}{o}{a}{"-" + b if b else ""}' for k, o, a, b in filters])
-    if not words and not filters:
+    out = dict(entries=[], samples=[], data=[], files=[], filters=[f'{k}{o}{a}{"-" + b if b else ""}' for k, o, a, b in filters]
+               + [f'{k}:{v}' for k, v in outcome])
+    if not words and not filters and not outcome:
+        return Response(out)
+    if outcome:                                    # entries by how they turned out (see the entry's Outcome)
+        qs = Experiment.objects.filter(project__in=projects)
+        for k, v in outcome:
+            qs = (qs.filter(conditions__outcome=OUTCOME_WORDS.get(v, v)) if k == 'outcome'
+                  else qs.filter(conditions__outcome_reason__icontains=v))
+        for e in all_words_entries(qs, words).select_related('project', 'created_by').order_by('-created_at')[:100]:
+            c = e.conditions or {}
+            out['entries'].append({**_entry(e), 'snippet': ' · '.join(x for x in (c.get('outcome'), c.get('outcome_reason')) if x)})
         return Response(out)
 
     def all_words(qs, fields):

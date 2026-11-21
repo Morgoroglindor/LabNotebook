@@ -11,6 +11,7 @@ import KekulexFrame from '../components/KekulexFrame'
 import RichText from '../components/RichText'
 import StoichTable from '../components/StoichTable'
 import ConditionsPanel from '../components/ConditionsPanel'
+import OutcomeControl from '../components/Outcome'
 import { hasStampFor, outlineOf, type OutlineItem } from '../editor/nodes'
 import { useTitle } from '../identity'
 import type { Grid } from '../stoich'
@@ -180,7 +181,7 @@ export default function ExperimentPage() {
   function continueToday() {
     if (!editor) return
     const end = editor.state.doc.content.size
-    editor.chain().focus().insertContentAt(end, [{ type: 'dateStamp', attrs: { date: new Date().toISOString(), author: user?.name || '' } }, { type: 'paragraph' }]).run()
+    editor.chain().focus().insertContentAt(end, [{ type: 'dateStamp', attrs: { date: new Date().toISOString(), author: user?.name || '' } }, { type: 'paragraph' }]).setMeta('userEdit', true).run()
     ;(editor.view.nodeDOM(end) as HTMLElement | null)?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
   }
 
@@ -199,6 +200,7 @@ export default function ExperimentPage() {
               }} className={`status-select ${exp.status}`}>
                 <option value="draft">Draft</option><option value="ongoing">Ongoing</option><option value="done">Done</option>
               </select>
+              <OutcomeControl value={exp.conditions || {}} editable={write} onChange={conditions => { setExp({ ...exp, conditions }); change({ conditions }) }} />
               <SaveBadge state={save} version={exp.version} error={saveError} onRetry={flush} onReload={() => load()} locked={exp.locked} />
               {restored && <div className="continue-day small">Changes kept on this device (not yet saved when the connection or the page was lost) were restored and are being saved.
                 <button className="link small" onClick={() => setRestored(false)}>OK</button></div>}
@@ -288,7 +290,7 @@ export default function ExperimentPage() {
             <div className="section-head"><h2 className="rule-title">Notebook</h2>
               <span className="muted small">{write ? 'saved automatically · Ctrl+S saves now · paste or drop files · codes like BT-001 are links (Ctrl+click) · ' : ''}
                 <SaveTemplate projectId={project.id} body={body} /></span></div>
-            <RichText key={`t${editorKey}`} value={exp.body} editable={write} experimentId={exp.id} datasets={datasets}
+            <RichText key={`t${editorKey}`} value={exp.body} editable={write} experimentId={exp.id} projectId={exp.project} datasets={datasets}
               author={user?.name || ''} onEditor={setEditor} minHeight={320}
               onChange={(b: JSONContent) => { setBody(b); change({ body: b }) }} />
           </section>

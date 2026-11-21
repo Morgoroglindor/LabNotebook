@@ -444,3 +444,61 @@ class Feedback(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+
+
+class LoginAttempt(models.Model):
+    """Every login try on the notebook page: who, from where, whether it worked. Too many wrong ones block the
+    account (and the address) for a while; administrators see the list on the Status page."""
+    at = models.DateTimeField(auto_now_add=True, db_index=True)
+    username = models.CharField(max_length=150, db_index=True)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    ok = models.BooleanField(default=False)
+    reason = models.CharField(max_length=20, blank=True, help_text='password, code, blocked; unblocked (by an administrator)')
+    ip = models.CharField(max_length=64, blank=True)
+    user_agent = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        ordering = ['-at']
+
+
+class TwoFactor(models.Model):
+    """Two-step login: a 6-digit code from an authenticator app (TOTP, RFC 6238) after the password. Recovery codes
+    (stored as SHA-256) work once each, for a lost phone."""
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='two_factor')
+    secret = models.CharField(max_length=64)
+    enabled_at = models.DateTimeField(null=True, blank=True, help_text='Empty while being set up')
+    recovery = models.JSONField(default=list, blank=True)
+    last_step = models.BigIntegerField(default=0, help_text='The last code used: each code works once')
+
+
+class Reference(models.Model):
+    """A paper or book cited in a project's entries, found by its DOI (doi.org gives the details as CSL JSON)."""
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name='references')
+    doi = models.CharField(max_length=200)
+    csl = models.JSONField(default=dict, help_text='Title, authors, journal, year ... as doi.org returned them')
+    added_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+    added_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = [('project', 'doi')]
+        ordering = ['added_at']
+
+
+class Screen(models.Model):
+    """A screening table: entries laid out by two factors (e.g. catalyst x solvent) with a result in each cell
+    (yield or HPLC purity, from the entries). Planned levels can be empty cells, to be run."""
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name='screens')
+    name = models.CharField(max_length=200)
+    rows = models.JSONField(default=dict, help_text='{factor, levels: [...]}; a factor is a condition (temperature, solvent ...) or any name')
+    cols = models.JSONField(default=dict)
+    metric = models.CharField(max_length=20, default='yield', help_text='yield or purity')
+    base = models.ForeignKey(Experiment, on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+                             help_text='The entry new runs repeat')
+    entries = models.JSONField(default=list, help_text='[{experiment, row, col}]: which entry is in which cell')
+    notes = models.TextField(blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-updated_at']

@@ -95,7 +95,7 @@ def make_demo_project(user):
         audit(user, 'demo project created', project=project, code=project.code)
 
         conditions = dict(temperature='65 °C (reflux)', time='3 h', solvent='MeOH', atmosphere='air', scale='10 mmol',
-                          other='H2SO4 (cat., 0.3 mL)')
+                          notes='H2SO4 (cat., 0.3 mL)')
         exp = Experiment.create_next(project, title='Fischer esterification of benzoic acid', created_by=user,
                                      status=Experiment.DONE, drawing=drawing, molecules=[ACID, ESTER],
                                      smiles='O=C(O)c1ccccc1.COC(=O)c1ccccc1',

@@ -6,7 +6,7 @@ import { useAuth } from '../auth'
 
 interface Account {
   id: number; username: string; first_name: string; last_name: string; email: string; name: string
-  is_staff: boolean; is_active: boolean; last_login: string | null; date_joined: string
+  is_staff: boolean; is_active: boolean; last_login: string | null; date_joined: string; two_factor: boolean; blocked: number
   projects: { id: number; code: string; role: string }[]
 }
 const blank = { username: '', first_name: '', last_name: '', email: '', is_staff: false, project: '', role: 'member', demo: true }
@@ -87,12 +87,18 @@ export default function AccountsPage() {
           <tr key={a.id} className={a.is_active ? '' : 'muted'}>
             <td><b>{a.name}</b>{a.is_staff && <span className="chip accent" style={{ marginLeft: '.4rem' }}>admin</span>}
               {!a.is_active && <span className="chip" style={{ marginLeft: '.4rem' }}>deactivated</span>}
+              {a.two_factor && <span className="chip" style={{ marginLeft: '.4rem' }} title="Logs in with a code from an authenticator app too">🔐 two-step</span>}
+              {a.blocked > 0 && <span className="chip bad" style={{ marginLeft: '.4rem' }} title="Too many wrong passwords">blocked {a.blocked} min</span>}
               {a.email && <div className="muted small">{a.email}</div>}</td>
             <td className="mono">{a.username}</td>
             <td className="small">{a.projects.map(p => `${p.code} (${p.role})`).join(', ') || <span className="muted">none</span>}</td>
             <td className="muted small">{a.last_login ? formatDate(a.last_login) : 'never'}</td>
             <td className="actions">
               {a.is_active && <button className="small ghost" onClick={() => reset(a)}>New password</button>}
+              {a.blocked > 0 && <button className="small" onClick={() => api.post(`accounts/${a.id}/unblock/`, {}).then(load)}>Unblock</button>}
+              {a.two_factor && <button className="small ghost" onClick={async () => {
+                if (confirm(`Turn off ${a.name}'s two-step login (a lost phone)? They log in with the password alone until they set it up again.`)) { await api.post(`accounts/${a.id}/reset_two_factor/`, {}); load() }
+              }}>Reset two-step</button>}
               {a.id === user?.id ? <span className="muted small">you</span> : a.is_active
                 ? <button className="small ghost" onClick={() => change(a, { is_active: false }, `Deactivate ${a.name}? They can no longer log in; their entries and signatures stay.`)}>Deactivate</button>
                 : <button className="small ghost" onClick={() => change(a, { is_active: true })}>Reactivate</button>}

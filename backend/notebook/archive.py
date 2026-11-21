@@ -26,6 +26,9 @@ from .models import AuditEvent, Dataset
 def _inline(n):
     if n.get('type') == 'hardBreak':
         return '<br>'
+    if n.get('type') == 'citation':
+        from .textutil import citation_text
+        return html.escape(citation_text(n.get('attrs') or {}))
     if n.get('type') != 'text':
         return ''.join(_inline(c) for c in n.get('content') or [])
     t = html.escape(n.get('text', ''))
@@ -70,6 +73,9 @@ def _html(n, files):
     if t == 'timer':
         from .textutil import timer_line
         return f'<p class="file">⏱ {html.escape(timer_line(a)[1:-1])}</p>'
+    if t == 'solution':
+        from .textutil import solution_line
+        return f'<p class="file">⚗ {html.escape(solution_line(a)[1:-1])}</p>'
     if t == 'datasetEmbed':
         path = files.get(('dataset', a.get('id')))
         return f'<p class="file">[data: <a href="{html.escape(path or "")}">{html.escape(a.get("name", ""))}</a>]</p>'

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, formulaText, type Project, type ReactionRow } from '../api'
 import { factsOf, type Facts } from '../reactions'
+import { OutcomeBadge } from './Outcome'
 
 type Key = 'code' | 'product' | 'temperature' | 'time' | 'solvent' | 'scale' | 'yield' | 'purity' | 'author'
 
@@ -36,7 +37,7 @@ export default function ReactionsTab({ project }: { project: Project }) {
           <tbody>{shown.map(r => (
             <tr key={r.id}>
               <td className="text"><Link className="code" to={`/e/${r.id}`}>{r.code}</Link>{r.locked && <span title="signed"> ✍</span>}</td>
-              <td className="text"><Link to={`/e/${r.id}`}>{r.title}</Link></td>
+              <td className="text"><Link to={`/e/${r.id}`}>{r.title}</Link> <OutcomeBadge c={r.conditions} small /></td>
               <td className="text">{formulaText(r.f.product)}</td>
               <td className="text">{r.conditions?.temperature}</td><td className="text">{r.conditions?.time}</td><td className="text">{r.conditions?.solvent}</td>
               <td className="text">{r.conditions?.scale || r.f.scale}</td>

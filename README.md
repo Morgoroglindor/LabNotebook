@@ -124,6 +124,32 @@ the lab's own programs:
 - **Offline drafts**: unsaved changes are also kept in the browser until the server has them. With no connection the
   entry says "Offline · kept on this device" and sends them when it is back; changes left in a closed tab are restored
   and saved when the entry is opened again (or, if someone saved since, offered: use mine / discard mine).
+- **Login protection**: every login try is recorded; 5 wrong ones for an account (or 20 from one address) within 15
+  minutes block it for the rest of those 15 minutes and tell the administrators (Accounts: Unblock). **Two-step login**
+  (Your account › Set it up): after the password, a 6-digit code from an authenticator app, or one of 10 single-use
+  recovery codes; administrators can reset it for a lost phone. The Status page lists recent logins (who, from where,
+  browser) and the wrong tries. The /admin site logs in through the same page.
+- **Labels and scanning**: a sheet of vial labels for many samples (Samples tab: tick them, 🏷 Print labels); 📷 in the
+  top bar on phones scans a label's QR code and opens the sample (where the browser cannot read QR codes, e.g. iPhone,
+  the phone's camera app opens the link).
+- **Characterisation** (sample page): the paragraph for a thesis or SI from the sample's data and structure —
+  appearance, MS found vs calculated ([M+H]⁺, [M+Na]⁺, [M−H]⁻), HPLC tR and area %, λmax — copied as text or for Word
+  (with sub/superscripts). The final procedure uses the same code.
+- **Screening tables** (project tab): two factors (catalyst × solvent …) with their levels; each cell shows the yield
+  or HPLC purity of its entries as a heat map. "Run" on an empty cell makes the entry (a repeat of the base entry with
+  the cell's conditions); "Fill from conditions" places entries already run.
+- **Similar spectra** (≈ Similar on a data file): the spectra in your projects with the same shape (correlation on a
+  1 nm grid, whatever the concentration) — UV-vis files and the PDA spectra of HPLC main peaks; fluorescence with
+  fluorescence.
+- **Outcome** of an entry (next to its status): worked / partly / failed, with why; shown in the reaction table and
+  searchable (`outcome:failed`, `reason:decomposition`), so a failed reaction is found before it is run again.
+- **References** (❞ Cite in the editor; References tab): a DOI becomes "(Smith et al. 2021)" in the text and an
+  ACS-style reference in the project's list, with the entries citing it; export as BibTeX or RIS. The details come from
+  doi.org (only the DOI is sent).
+- **Solution calculator** (⚗ Solution in the editor): make a solution (mass to weigh from concentration, volume and
+  molar mass) or dilute a stock (volume to take and solvent to add), kept in the text with its numbers.
+- **Photo mark-up** (✎ mark up under an image in the text): arrows, circles, lines and text on a photo; saved as a new
+  image in its place, the original stays in the entry's files and history.
 - **Automatic checks**: `.github/workflows/checks.yml` runs the backend tests, the type check / build and the browser
   tests on GitHub at every push.
 

@@ -544,3 +544,70 @@ kbd { font-family: var(--mono); font-size: .8rem; border: 1px solid var(--border
   button, .button, select { min-height: 2.1rem; }
   input, select, textarea { font-size: 16px; }          /* below 16px iPhones zoom the page in on focus */
 }
+
+/* -------- citations, solutions, photo mark-up (editor blocks) */
+.cite a { color: var(--link); text-decoration: none; border-bottom: 1px dotted var(--link); }
+.solution-block { margin: .5rem 0; padding: .5rem .75rem; border: 1px solid var(--border); border-left: 3px solid var(--accent2); border-radius: 8px; background: var(--alt); }
+.solution-head { display: flex; align-items: center; gap: .5rem; margin-bottom: .35rem; }
+.solution-fields { display: flex; flex-wrap: wrap; gap: .5rem .8rem; align-items: flex-end; }
+.solution-fields label { display: flex; flex-direction: column; font-size: .75rem; color: var(--muted); gap: .15rem; }
+.solution-fields input, .solution-fields select { font-size: .88rem; padding: .25rem .4rem; }
+.solution-fields .pair { display: flex; gap: .25rem; align-items: flex-end; }
+.solution-result { margin-top: .45rem; font-size: .92rem; }
+.markup { width: min(1100px, calc(100vw - 1.4rem)); max-height: 92vh; }
+.markup-tools { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; margin-bottom: .5rem; }
+.markup-tools .active { background: var(--accent-soft); border-color: var(--accent); }
+.markup-tools .sep { width: 1px; align-self: stretch; background: var(--border); margin: 0 .2rem; }
+.markup-tools .spacer { flex: 1; }
+.swatch { width: 1.5rem; height: 1.5rem; border-radius: 50%; border: 2px solid var(--border); padding: 0; }
+.swatch.active { border-color: var(--accent2); box-shadow: 0 0 0 2px var(--accent2); }
+.markup-canvas { display: block; max-width: 100%; max-height: 70vh; margin: 0 auto; cursor: crosshair; touch-action: none; border-radius: 6px; }
+
+/* -------- outcome of an entry */
+.outcome-control { display: inline-flex; gap: .3rem; }
+.outcome-select { font-size: .8rem; padding: .15rem .4rem; border-radius: 99px; }
+.outcome-select.worked, .badge.outcome.worked { color: var(--ok); border-color: var(--ok); }
+.outcome-select.partly, .badge.outcome.partly { color: var(--warn); border-color: var(--warn); }
+.outcome-select.failed, .badge.outcome.failed { color: var(--err); border-color: var(--err); }
+.badge.outcome.small { font-size: .7rem; padding: .05rem .45rem; }
+
+/* -------- characterisation, similar spectra, labels sheet, scanner */
+.characterisation { margin-bottom: 1rem; }
+.char-text { line-height: 1.6; margin: .2rem 0 .5rem; }
+.similar { margin: .6rem 0; }
+.match { font-variant-numeric: tabular-nums; }
+.match.high { color: var(--ok); font-weight: 600; } .match.mid { color: var(--warn); }
+.row-actions { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin: .5rem 0; }
+.scan-video { width: 100%; max-height: 60vh; border-radius: 8px; background: #000; }
+.scanner { width: min(480px, calc(100vw - 1.4rem)); }
+
+/* -------- screening tables */
+.screen-form { display: flex; flex-direction: column; gap: .5rem; }
+.screen-axes { display: flex; flex-wrap: wrap; gap: .6rem; align-items: flex-end; }
+.screen-axes .grow { flex: 1; min-width: 14rem; }
+.screen-axes label, .screen-form > label { display: flex; flex-direction: column; gap: .2rem; font-size: .85rem; }
+.screen-scroll { overflow-x: auto; }
+.screen-grid { border-collapse: separate; border-spacing: 4px; }
+.screen-grid th { font-weight: 600; font-size: .85rem; padding: .3rem .5rem; text-align: center; }
+.screen-grid tbody th { text-align: right; white-space: nowrap; }
+.screen-grid .corner { font-weight: 400; color: var(--muted); font-size: .75rem; text-align: left; }
+.screen-grid td { min-width: 7.5rem; height: 4.2rem; vertical-align: top; padding: .35rem .5rem; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
+.screen-grid td.best { outline: 2px solid var(--accent2); outline-offset: 1px; }
+.cell-value { font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cell-entry { font-size: .8rem; }
+.cell-entry .code { color: inherit; }
+.cell-actions { display: flex; gap: .3rem; align-items: center; height: 100%; }
+
+/* -------- references */
+.references { padding-left: 1.6rem; }
+.references li { margin: .55rem 0; line-height: 1.45; }
+
+/* -------- logins, two-step */
+.login-bad td { color: var(--err); }
+.code-input { font-family: var(--mono); font-size: 1.15rem; letter-spacing: .15em; width: 9rem; }
+.twostep-setup { display: flex; gap: 1rem; flex-wrap: wrap; align-items: flex-start; }
+.twostep-setup img { border-radius: 8px; background: #fff; padding: 4px; }
+.twostep-setup ol { margin: 0 0 .5rem; padding-left: 1.2rem; }
+.recovery-codes { font-family: var(--mono); font-size: 1rem; columns: 2; background: var(--card); padding: .5rem .8rem; border-radius: 6px; }
+.chip.bad { color: var(--err); border-color: var(--err); }
+@media print { .recovery-codes { columns: 1; } }

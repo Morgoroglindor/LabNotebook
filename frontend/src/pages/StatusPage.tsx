@@ -8,6 +8,7 @@ interface Status {
   backups: { last: string; size: number; count: number; age_days: number | null } | null
   counts: Record<string, number>; reading: number
   addresses: { kind: 'tunnel' | 'lan' | 'domain'; url: string; label: string }[]
+  logins: { failed_24h: number; blocked: string[]; recent: { at: string; username: string; ok: boolean; reason: string; ip: string; browser: string }[] }
   failed: { id: number; name: string; sample: number; sample_code: string; error: string; at: string }[]
 }
 
@@ -35,6 +36,7 @@ export default function StatusPage() {
           <div className="muted small">{s.counts.projects} projects · {s.counts.datasets} data files · {s.counts.users} people · {s.counts.events} history events</div></div>
       </div>
       <Addresses list={s.addresses} />
+      <Logins l={s.logins} />
       <section className="card" style={{ marginTop: '1rem' }}>
         <h2 className="rule-title">Files that could not be read {s.reading > 0 && <span className="muted small">· {s.reading} being read now</span>}</h2>
         {s.failed.length === 0 ? <p className="muted small">None.</p> : (
@@ -63,6 +65,32 @@ function Addresses({ list }: { list: Status['addresses'] }) {
         ))}
       </tbody></table>
       {!hasTunnel && <p className="muted small">No public test link is open. On the notebook's PC: <code>tools\lan\tunnel.ps1</code>.</p>}
+    </section>
+  )
+}
+
+const REASON: Record<string, string> = { password: 'wrong password', code: 'wrong code', blocked: 'refused: too many wrong tries', unblocked: 'unblocked by an administrator' }
+
+/** Who logged in, from where, and the tries that failed: on a notebook reachable from the internet, worth a look. */
+function Logins({ l }: { l: Status['logins'] }) {
+  const [all, setAll] = useState(false)
+  const shown = all ? l.recent : l.recent.slice(0, 12)
+  return (
+    <section className="card" style={{ marginTop: '1rem' }}>
+      <h2 className="rule-title">Logins <span className="muted small">· {l.failed_24h} wrong tr{l.failed_24h === 1 ? 'y' : 'ies'} in the last 24 h
+        {l.blocked.length > 0 && <> · <span className="error">blocked now: {l.blocked.join(', ')}</span> (unblock on Accounts)</>}</span></h2>
+      {l.recent.length === 0 ? <p className="muted small">None yet.</p> : (
+        <table className="list compact"><thead><tr><th>When</th><th>User name</th><th /><th>From</th><th>Browser</th></tr></thead>
+          <tbody>{shown.map((a, i) => (
+            <tr key={i} className={a.ok ? '' : 'login-bad'}>
+              <td className="muted small">{formatDate(a.at)}</td><td className="mono">{a.username}</td>
+              <td className="small">{a.ok ? (a.reason === 'unblocked' ? REASON.unblocked : '✓ logged in') : `✗ ${REASON[a.reason] || a.reason}`}</td>
+              <td className="mono small">{a.ip}</td><td className="small muted">{a.browser}</td>
+            </tr>))}</tbody></table>
+      )}
+      {l.recent.length > 12 && <button className="link small" onClick={() => setAll(!all)}>{all ? 'Fewer' : `All ${l.recent.length}`}</button>}
+      <p className="muted small">Five wrong tries for an account (or twenty from one address) within 15 minutes block it for the rest of those 15 minutes, and administrators are told.
+        Two-step login (on each person's account page) keeps a guessed password from being enough.</p>
     </section>
   )
 }

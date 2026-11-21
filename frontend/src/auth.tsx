@@ -4,7 +4,8 @@ import { api, type User } from './api'
 interface AuthState {
   user: User | null
   ready: boolean
-  login: (username: string, password: string) => Promise<void>
+  /** 'code' when the account has two-step login and the code is still to be given */
+  login: (username: string, password: string, code?: string) => Promise<'ok' | 'code'>
   logout: () => Promise<void>
 }
 
@@ -34,10 +35,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => { alive = false }
   }, [])
 
-  const login = useCallback(async (username: string, password: string) => {
-    const r = await api.post<{ user: User }>('auth/login/', { username, password })
+  const login = useCallback(async (username: string, password: string, code?: string) => {
+    const r = await api.post<{ user?: User; two_factor?: boolean }>('auth/login/', { username, password, ...(code ? { code } : {}) })
+    if (!r.user) return 'code' as const
     await api.get('auth/me/')                        // a new CSRF token comes with the new session
     setUser(r.user)
+    return 'ok' as const
   }, [])
 
   const logout = useCallback(async () => {

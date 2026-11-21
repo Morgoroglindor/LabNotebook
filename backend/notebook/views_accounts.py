@@ -15,7 +15,8 @@ from rest_framework.decorators import action, api_view
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
-from .models import Membership, Project, audit
+from . import security
+from .models import Membership, Project, TwoFactor, audit
 
 USERNAME = re.compile(r'^[\w.@+-]{2,150}$')
 _ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'            # no 0/o, 1/l/i: easy to read out or type from a note
@@ -36,7 +37,8 @@ def _require_admin(request):
 def account(u):
     return dict(id=u.id, username=u.username, first_name=u.first_name, last_name=u.last_name, email=u.email,
                 name=u.get_full_name() or u.username, is_staff=u.is_staff, is_active=u.is_active,
-                last_login=u.last_login, date_joined=u.date_joined,
+                last_login=u.last_login, date_joined=u.date_joined, two_factor=security.is_on(u),
+                blocked=security.blocked_minutes(u.username),
                 projects=[dict(id=m.project_id, code=m.project.code, role=m.role)
                           for m in u.memberships.select_related('project').order_by('project__code')])
 
@@ -114,6 +116,27 @@ class AccountViewSet(viewsets.ViewSet):
         u.save()
         audit(request.user, 'password reset', username=u.username)
         return Response({**account(u), 'password': password})
+
+    @action(detail=True, methods=['post'])
+    def reset_two_factor(self, request, pk=None):
+        """Turns off someone's two-step login (a lost phone, no recovery codes left): they log in with the password."""
+        _require_admin(request)
+        u = User.objects.filter(pk=pk).first()
+        if u is None:
+            raise ValidationError({'detail': 'No such account.'})
+        TwoFactor.objects.filter(user=u).delete()
+        audit(request.user, 'two-step login reset', username=u.username)
+        return Response(account(u))
+
+    @action(detail=True, methods=['post'])
+    def unblock(self, request, pk=None):
+        """Lets someone try to log in again at once after too many wrong tries."""
+        _require_admin(request)
+        u = User.objects.filter(pk=pk).first()
+        if u is None:
+            raise ValidationError({'detail': 'No such account.'})
+        security.unblock(request, u.username)
+        return Response(account(u))
 
 
 @api_view(['POST'])

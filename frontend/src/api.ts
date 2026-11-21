@@ -149,7 +149,8 @@ export interface Comment { id: number; body: string; created_at: string; author:
 export interface Notice { id: number; kind: string; text: string; created_at: string; read: boolean; experiment: number | null; actor: User | null }
 
 export interface StoredMolecule { inchikey: string; smiles: string; formula: string; role: string | null; mw?: number }
-export interface Conditions { temperature?: string; time?: string; solvent?: string; atmosphere?: string; scale?: string; notes?: string }
+export interface Conditions { temperature?: string; time?: string; solvent?: string; atmosphere?: string; scale?: string; notes?: string
+  outcome?: '' | 'worked' | 'partly' | 'failed'; outcome_reason?: string }
 export interface ReactionRow extends Omit<EntryRef, 'author'> {
   project: string; author: User; molecules: StoredMolecule[]; stoich: Record<string, Record<string, number | boolean>>
   conditions: Conditions; smiles: string; signed_at: string | null; witnessed: boolean; updated_at: string; aim: string; conclusion: string

@@ -12,6 +12,7 @@ import Chart from '../components/Chart'
 import { programOf } from '../components/DatasetView'
 import { figColors, useDark } from '../theme'
 import { addTimer, duration, left, removeTimer, useNow } from '../timers'
+import { MarkupDialog, setAttrs } from './blocks'
 
 const fileIcon = (name: string, type: string) => {
   const ext = name.split('.').pop()?.toLowerCase() || ''
@@ -22,16 +23,30 @@ const fileIcon = (name: string, type: string) => {
   return '📎'
 }
 
-function FileView({ node, selected }: NodeViewProps) {
+function FileView({ node, selected, editor, getPos }: NodeViewProps) {
   const { id, name, contentType, size } = node.attrs as { id: number; name: string; contentType: string; size: number }
   const url = `/api/attachments/${id}/download/`
   const image = (contentType || '').startsWith('image/')
+  const [marking, setMarking] = useState(false)
+  const experimentId = (editor.storage as any)?.entry?.experimentId as number | undefined
+  async function saveMarked(blob: Blob) {                 // a new file next to the original, which stays in the entry
+    const base = name.replace(/\.[^.]+$/, '').replace(/ \(marked( \d+)?\)$/, '')
+    const fd = new FormData()
+    fd.append('experiment', String(experimentId))
+    fd.append('file', new File([blob], `${base} (marked).jpg`, { type: 'image/jpeg' }))
+    const a = await api.post<{ id: number; original_name: string; content_type: string; size: number }>('attachments/', fd)
+    setAttrs(editor, getPos, node, { id: a.id, name: a.original_name, contentType: a.content_type, size: a.size })
+    setMarking(false)
+  }
   return (
     <NodeViewWrapper className={`embed file-embed ${selected ? 'selected' : ''}`} data-drag-handle>
       {image ? (
         <figure>
           <a href={url} target="_blank" rel="noreferrer"><img src={url} alt={name} loading="lazy" /></a>
-          <figcaption>{name} · {formatSize(size || 0)} · <a href={`${url}?download=1`}>download</a></figcaption>
+          <figcaption>{name} · {formatSize(size || 0)} · <a href={`${url}?download=1`}>download</a>
+            {editor.isEditable && experimentId && <> · <button type="button" className="link small" contentEditable={false} onClick={() => setMarking(true)}
+              title="Draw arrows, circles and text on the photo (saved as a new image; the original stays in the entry's files)">✎ mark up</button></>}</figcaption>
+          {marking && <MarkupDialog src={url} onSave={saveMarked} onClose={() => setMarking(false)} />}
         </figure>
       ) : (
         <a className="file-chip" href={`${url}?download=1`} contentEditable={false}>
