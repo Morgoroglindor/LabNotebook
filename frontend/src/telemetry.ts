@@ -49,7 +49,8 @@ export function track(feature: string) {
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush() })
 
 const PAGES: [RegExp, string][] = [
-  [/^\/$/, 'projects'], [/^\/p\/\d+\/summary/, 'project summary'], [/^\/p\/\d+/, 'project'], [/^\/e\/\d+\/procedure/, 'final procedure'],
+  [/^\/$/, 'projects'], [/^\/p\/\d+\/si/, 'si'], [/^\/e\/\d+\/bench/, 'bench'], [/^\/plan/, 'plan'], [/^\/compare-entries/, 'compare entries'],
+  [/^\/library/, 'library'], [/^\/p\/\d+\/summary/, 'project summary'], [/^\/p\/\d+/, 'project'], [/^\/e\/\d+\/procedure/, 'final procedure'],
   [/^\/e\/\d+/, 'entry'], [/^\/s\/\d+\/label/, 'label'], [/^\/s\/\d+/, 'sample'], [/^\/labels/, 'labels sheet'], [/^\/compare/, 'compare'],
   [/^\/search/, 'search'], [/^\/calendar/, 'calendar'], [/^\/calibrations/, 'calibration'], [/^\/status/, 'status'], [/^\/keys/, 'your account'],
   [/^\/accounts/, 'accounts'], [/^\/feedback/, 'feedback'], [/^\/whats-new/, "what's new"],

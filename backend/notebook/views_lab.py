@@ -145,8 +145,10 @@ def _key_results(sample):
     return out
 
 
-def reactions(request, project):
-    qs = project.experiments.select_related('created_by', 'project').prefetch_related('samples__datasets').order_by('-created_at')
+def reactions(request, project, qs=None):
+    """The project's entries as reactions (molecules, amounts, conditions, key results); or those of `qs`."""
+    qs = (qs if qs is not None else project.experiments.all()).select_related('created_by', 'project').prefetch_related(
+        'samples__datasets').order_by('-created_at')
     p = request.query_params
     if p.get('from'):
         qs = qs.filter(Q(created_at__date__gte=p['from']) | Q(updated_at__date__gte=p['from']))

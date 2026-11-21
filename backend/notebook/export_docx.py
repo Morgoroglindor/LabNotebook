@@ -75,13 +75,41 @@ def _blocks(doc, nodes, experiment, list_style=None):
         # date stamps and data cards are notebook bookkeeping: not part of a procedure
 
 
-def procedure_docx(experiment, title, scheme, reagents, body, source):
+def _document():
     doc = Document()
     st = doc.styles['Normal']
     st.font.name, st.font.size = 'Calibri', Pt(11)
     for s in doc.sections:
         s.left_margin = s.right_margin = Cm(2.2)
-    h = doc.add_heading(title, level=1)
+    return doc
+
+
+def procedure_docx(experiment, title, scheme, reagents, body, source):
+    doc = _document()
+    _procedure(doc, experiment, title, scheme, reagents, body, source, level=1)
+    out = io.BytesIO()
+    doc.save(out)
+    return out.getvalue()
+
+
+def si_docx(title, intro, parts):
+    """Several final procedures in one document: a paper's or a chapter's Supporting Information."""
+    doc = _document()
+    doc.add_heading(title, level=0)
+    for para in (intro or '').split(chr(10) * 2):
+        if para.strip():
+            doc.add_paragraph(para.strip())
+    for i, p in enumerate(parts):
+        if i:
+            doc.add_paragraph()
+        _procedure(doc, p['experiment'], p['heading'], p['scheme'], p['reagents'], p['body'], p['source'], level=2)
+    out = io.BytesIO()
+    doc.save(out)
+    return out.getvalue()
+
+
+def _procedure(doc, experiment, title, scheme, reagents, body, source, level=1):
+    doc.add_heading(title, level=level)
     if scheme and isinstance(scheme, str) and scheme.startswith('data:image/png;base64,'):
         doc.add_picture(io.BytesIO(base64.b64decode(scheme.split(',', 1)[1])), width=Cm(15))
         doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -104,9 +132,6 @@ def procedure_docx(experiment, title, scheme, reagents, body, source):
         p = doc.add_paragraph()
         r = p.add_run(source)
         r.font.size, r.font.color.rgb, r.italic = Pt(8), GREY, True
-    out = io.BytesIO()
-    doc.save(out)
-    return out.getvalue()
 
 
 def _formula(par, text):

@@ -10,7 +10,7 @@ export interface Member { id: number; user: User; role: Role }
 export interface Sample {
   id: number; code: string; project: number; experiment: number | null; experiment_code: string | null
   number: number; name: string; smiles: string; inchikey: string; notes: string; created_at: string; dataset_count: number
-  location: string; amount: string; appearance: string
+  location: string; amount: string; appearance: string; parent?: number | null; parent_code?: string | null
 }
 export interface ExperimentListItem {
   id: number; code: string; project: number; number: number; title: string; status: 'draft' | 'ongoing' | 'done'
@@ -42,7 +42,7 @@ export interface Plot {
 export interface Dataset {
   id: number; sample: number; sample_code: string; original_name: string; size: number; sha256: string
   technique: string; technique_label: string; reader: string; status: 'parsed' | 'failed' | 'stored' | 'reading'; error: string
-  summary: Record<string, any>; notes: string; uploaded_by: User; uploaded_at: string
+  summary: Record<string, any>; notes: string; uploaded_by: User; uploaded_at: string; method?: number | null; method_name?: string | null
   preview?: { plots?: Plot[] }
 }
 

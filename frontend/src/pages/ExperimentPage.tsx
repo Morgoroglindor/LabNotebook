@@ -10,9 +10,13 @@ import { renderScheme } from '../scheme'
 import KekulexFrame from '../components/KekulexFrame'
 import RichText from '../components/RichText'
 import StoichTable from '../components/StoichTable'
+import GreenMetrics from '../components/GreenMetrics'
+import Monitoring from '../components/Monitoring'
 import ConditionsPanel from '../components/ConditionsPanel'
 import OutcomeControl from '../components/Outcome'
 import SharePanel from '../components/SharePanel'
+import DoneBefore from '../components/DoneBefore'
+import { LibraryCard } from './LibraryPage'
 import { hasStampFor, outlineOf, type OutlineItem } from '../editor/nodes'
 import { useTitle } from '../identity'
 import type { Grid } from '../stoich'
@@ -233,6 +237,8 @@ export default function ExperimentPage() {
               {canWrite(project.my_role) && <button className="small" disabled={repeating} title="A new entry of today with this drawing, amounts and plan (without its dates, files and data)"
                 onClick={async () => { setRepeating(true); await flush(); const n = await api.post<Experiment>(`experiments/${exp.id}/repeat/`, {}); navigate(`/e/${n.id}`) }}>↻ Repeat</button>}
               <Link className="button small" to={`/e/${exp.id}/procedure`} title="Write up the final procedure of this synthesis and export it (Word, PDF, text)">📄 Final procedure</Link>
+              <Link className="button small" to={`/e/${exp.id}/bench`} title="Big buttons for the bench, on a phone: timers, checklist, photo, a quick note">📱 Bench</Link>
+              <Link className="button small" to={`/compare-entries?a=${exp.id}${exp.repeat_of ? `&b=${exp.repeat_of}` : ''}`} title="Side by side with another entry (its repeat, another run): what differs">⇄ Compare</Link>
               <button className="small" onClick={() => setSharing(true)} title="A read-only link to this entry for someone without an account">🔗 Share</button>
               {sharing && <SharePanel experimentId={exp.id} canShare={canWrite(project.my_role)} onClose={() => setSharing(false)} />}
             </div>
@@ -287,8 +293,12 @@ export default function ExperimentPage() {
               <div className="section-head"><h2 className="rule-title">Stoichiometry</h2><span className="muted small">as Kekulex's stoichiometry grid</span></div>
               <StoichTable molecules={molecules} grid={(exp.stoich || {}) as Grid} editable={write}
                 onChange={stoich => { setExp({ ...exp, stoich }); change({ stoich }) }} />
+              <GreenMetrics molecules={molecules} grid={(exp.stoich || {}) as Grid} />
             </section>
           )}
+
+          <Monitoring datasets={datasets} conditions={exp.conditions || {}} editable={write}
+            onChange={conditions => { setExp({ ...exp, conditions }); change({ conditions }) }} />
 
           <section className="sheet-section">
             <div className="section-head"><h2 className="rule-title">Notebook</h2>
@@ -354,6 +364,8 @@ export default function ExperimentPage() {
             extra={<>{exp.locked && !exp.witnessed_by && exp.created_by.id === user?.id && <AskWitness exp={exp} projectId={project.id} />}<ArchiveInfo exp={exp} /></>} />
           <Comments experimentId={exp.id} canComment={project.my_role !== null} me={user?.id} />
           <Connections experimentId={exp.id} refreshKey={historyKey} />
+          <DoneBefore experimentId={exp.id} molecules={exp.molecules || []} />
+          <LibraryCard experimentId={exp.id} />
           {exp.attachments.length > 0 && (
             <div className="card side-card">
               <h3 className="rule-title">Files of this entry</h3>

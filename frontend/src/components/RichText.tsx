@@ -11,6 +11,7 @@ import { DatasetEmbed, DateStamp, FileEmbed, Timer } from '../editor/nodes'
 import { Citation, Solution } from '../editor/blocks'
 import { Checklist, ChecklistItem } from '../editor/checklist'
 import { track } from '../telemetry'
+import { useDictation } from '../dictation'
 import { parseTimer } from '../timers'
 
 interface Props {
@@ -95,6 +96,7 @@ export default function RichText({ value, onChange, editable = true, experimentI
   })
   const editorRef = useRef<Editor | null>(null)
   editorRef.current = editor
+  const dict = useDictation(t => editorRef.current?.chain().focus().insertContent(t + ' ').setMeta('userEdit', true).run())
   useEffect(() => { editor?.setEditable(editable) }, [editor, editable])
   useEffect(() => { if (editor) (editor.storage as any).timerAuthor = { name: author } }, [editor, author])
   useEffect(() => { if (editor) (editor.storage as any).entry = { experimentId } }, [editor, experimentId])
@@ -155,6 +157,7 @@ export default function RichText({ value, onChange, editable = true, experimentI
           {experimentId && b('📷 Photo', 'Take a photo (on a phone or tablet the camera opens) and place it in the text', false, () => photoInput.current?.click())}
           {b('📈 Data', 'Place an instrument file of this entry\'s samples in the text', pickData, () => setPickData(v => !v), !datasets.length)}
           <span className="sep" />
+          {dict.available && b(dict.listening ? '■ Stop' : '🎤 Speak', 'Dictate into the text (the browser speech service; turned on in Your account)', dict.listening, () => { if (!dict.listening) track('dictation'); dict.toggle() })}
           {b('↶', 'Undo (Ctrl+Z)', false, () => c().undo().run())}
           {b('↷', 'Redo (Ctrl+Y)', false, () => c().redo().run())}
           {busy && <span className="muted small" style={{ alignSelf: 'center', marginLeft: '.5rem' }}>{busy}</span>}

@@ -22,6 +22,11 @@ import ProjectPage from './pages/ProjectPage'
 import ProjectsPage from './pages/ProjectsPage'
 import SamplePage from './pages/SamplePage'
 import CalendarPage from './pages/CalendarPage'
+import SIPage from './pages/SIPage'
+import CompareEntriesPage from './pages/CompareEntriesPage'
+import PlanPage from './pages/PlanPage'
+import BenchPage from './pages/BenchPage'
+import LibraryPage from './pages/LibraryPage'
 import SharedPage from './pages/SharedPage'
 import { WhatsNewPage, WhatsNewPopup } from './whatsnew'
 import { usePageTracking } from './telemetry'
@@ -51,6 +56,8 @@ export default function App() {
           <span className="spacer" />
           <TimerTray />
           <ScanButton />
+          <Link to="/library" className="icon calendar-link" title="Library: the lab's past papers, theses and procedures" aria-label="Library">📚</Link>
+          <Link to="/plan" className="icon calendar-link" title="Plan: the week's experiments" aria-label="Plan">🗂</Link>
           <Link to="/calendar" className="icon calendar-link" title="Calendar: the entries of each day" aria-label="Calendar">📅</Link>
           <FeedbackButton />
           <Bell />
@@ -82,6 +89,11 @@ export default function App() {
           <Route path="/accounts" element={<AccountsPage />} />
           <Route path="/feedback" element={<FeedbackPage />} />
           <Route path="/calendar" element={<CalendarPage />} />
+          <Route path="/p/:id/si" element={<SIPage />} />
+          <Route path="/compare-entries" element={<CompareEntriesPage />} />
+          <Route path="/plan" element={<PlanPage />} />
+          <Route path="/e/:id/bench" element={<BenchPage />} />
+          <Route path="/library" element={<LibraryPage />} />
           <Route path="/whats-new" element={<WhatsNewPage />} />
           <Route path="*" element={<div className="center">Page not found. <Link to="/">Projects</Link></div>} />
         </Routes>

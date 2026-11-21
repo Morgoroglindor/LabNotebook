@@ -31,6 +31,12 @@ export default function ComparePage() {
     <div className="page wide">
       <div className="crumbs"><Link to="/">Projects</Link> / Compare data /</div>
       <div className="page-head"><h1>Compare data</h1><span className="muted small">{sets.length} file{sets.length === 1 ? '' : 's'}</span></div>
+      {(() => {
+        const lc = sets.filter(s => s.technique === 'lc')
+        const methods = [...new Set(lc.map(s => s.method_name || '(no method given)'))]
+        return lc.length > 1 && methods.length > 1 && <p className="note small">⚠ These runs used different HPLC methods ({methods.join(', ')}): retention times and
+          purities are not comparable between them.</p>
+      })()}
       {error && <p className="error">{error}</p>}
       {ids.length < 2 && <div className="note">Choose two or more files: tick them on a sample's page or in the project's Data tab, then “Compare”.</div>}
       {lc.length > 0 && <CompareLC sets={lc} onDrop={drop} />}

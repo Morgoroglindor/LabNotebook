@@ -72,10 +72,23 @@ export default function DatasetView({ id, write, onChanged }: { id: number; writ
         {prog === 'lc' && <LCView key={version} ds={d} />}
         {prog === 'xp' && <XpectraView key={version} ds={d} />}
         {!prog && d.status === 'parsed' && (d.preview?.plots || []).map(pl => <div className="plot-card" key={pl.id}><Plot plot={pl} /></div>)}
+        {d.technique === 'lc' && <MethodPicker d={d} write={write} onChanged={setD} />}
         <label className="block" style={{ marginTop: 0 }}>Notes on this file
           <textarea defaultValue={d.notes} readOnly={!write} rows={2} onBlur={e => saveNotes(e.target.value)}
             placeholder="Method, column, solvent, dilution…" /></label>
       </div>
     </div>
+  )
+}
+
+/** Which HPLC method the run used (the project's HPLC methods tab). */
+function MethodPicker({ d, write, onChanged }: { d: Dataset; write: boolean; onChanged: (d: Dataset) => void }) {
+  const [methods, setMethods] = useState<{ id: number; name: string }[]>([])
+  useEffect(() => { api.get<{ id: number; name: string }[]>(`lc-methods/?sample=${d.sample}`).then(setMethods) }, [d.sample])
+  return (
+    <label className="inline small method-pick">HPLC method{' '}
+      <select value={d.method || ''} disabled={!write} onChange={async e => onChanged(await api.patch<Dataset>(`datasets/${d.id}/`, { method: e.target.value ? Number(e.target.value) : null }))}>
+        <option value="">{methods.length ? '(not given)' : '(none written yet: project › HPLC methods)'}</option>
+        {methods.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
   )
 }

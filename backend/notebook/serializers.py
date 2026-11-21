@@ -51,22 +51,36 @@ class ProjectSerializer(serializers.ModelSerializer):
 class SampleSerializer(serializers.ModelSerializer):
     code = serializers.CharField(read_only=True)
     experiment_code = serializers.SerializerMethodField()
+    parent_code = serializers.SerializerMethodField()
     dataset_count = serializers.IntegerField(read_only=True, default=0)
 
     class Meta:
         model = Sample
         fields = ['id', 'code', 'project', 'experiment', 'experiment_code', 'number', 'name', 'smiles', 'inchikey',
-                  'notes', 'location', 'amount', 'appearance', 'created_at', 'dataset_count']
+                  'notes', 'location', 'amount', 'appearance', 'created_at', 'dataset_count', 'parent', 'parent_code']
         read_only_fields = ['number', 'created_at']
 
     def get_experiment_code(self, s):
         return s.experiment.code if s.experiment_id else None
+
+    def get_parent_code(self, s):
+        return s.parent.code if s.parent_id else None
 
     def validate(self, data):
         exp = data.get('experiment') or getattr(self.instance, 'experiment', None)
         project = data.get('project') or getattr(self.instance, 'project', None)
         if exp and project and exp.project_id != project.id:
             raise serializers.ValidationError('The experiment belongs to another project.')
+        parent = data.get('parent')
+        if parent is not None:
+            if project and parent.project_id != project.id:
+                raise serializers.ValidationError({'parent': 'The sample it was made from must be in the same project.'})
+            p, seen = parent, set()
+            while p is not None and p.pk not in seen:                     # no sample made from itself, however far back
+                if self.instance and p.pk == self.instance.pk:
+                    raise serializers.ValidationError({'parent': 'A sample cannot be made from itself or its own products.'})
+                seen.add(p.pk)
+                p = p.parent
         return data
 
 
@@ -144,11 +158,12 @@ class DatasetListSerializer(serializers.ModelSerializer):
     uploaded_by = UserSerializer(read_only=True)
     sample_code = serializers.CharField(source='sample.code', read_only=True)
     technique_label = serializers.CharField(source='get_technique_display', read_only=True)
+    method_name = serializers.CharField(source='method.name', read_only=True, default=None)
 
     class Meta:
         model = Dataset
         fields = ['id', 'sample', 'sample_code', 'original_name', 'size', 'sha256', 'technique', 'technique_label',
-                  'reader', 'status', 'error', 'summary', 'notes', 'uploaded_by', 'uploaded_at']
+                  'reader', 'status', 'error', 'summary', 'notes', 'uploaded_by', 'uploaded_at', 'method', 'method_name']
         read_only_fields = fields
 
 

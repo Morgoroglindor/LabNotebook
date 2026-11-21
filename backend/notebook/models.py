@@ -159,6 +159,8 @@ class Sample(models.Model):
     location = models.CharField(max_length=120, blank=True, help_text='Where it is kept: freezer 2, box B, position 14')
     amount = models.CharField(max_length=60, blank=True, help_text='How much is left: 120 mg, 2 mL of 10 mM')
     appearance = models.CharField(max_length=120, blank=True, help_text='Red powder, colourless oil …')
+    parent = models.ForeignKey('self', on_delete=models.PROTECT, null=True, blank=True, related_name='children',
+                               help_text='The sample this one was made from (a fraction of a crude, a recrystallisation …)')
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -221,6 +223,8 @@ class Dataset(models.Model):
                                          'made again from the raw file whenever needed')
     notes = models.TextField(blank=True)
     hint = models.CharField(max_length=20, default='auto', help_text='How the file is to be read (auto, lc, spectrum)')
+    method = models.ForeignKey('LCMethod', on_delete=models.SET_NULL, null=True, blank=True, related_name='runs',
+                               help_text='The HPLC method the run used')
     uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
     uploaded_at = models.DateTimeField(auto_now_add=True)
 
@@ -564,3 +568,79 @@ class ShareLink(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+
+
+class LCMethod(models.Model):
+    """An HPLC method, written down once (column, eluents, gradient, flow, detection) and linked to the runs that used
+    it, so retention times and purities are compared only between runs of the same method."""
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name='lc_methods')
+    name = models.CharField(max_length=120)
+    column = models.CharField(max_length=200, blank=True, help_text='C18, 150 × 4.6 mm, 5 µm')
+    eluents = models.CharField(max_length=300, blank=True, help_text='A: water + 0.1 % HCOOH; B: MeCN')
+    gradient = models.TextField(blank=True, help_text='5 → 95 % B in 20 min, hold 5 min')
+    flow = models.CharField(max_length=40, blank=True, help_text='1.0 mL/min')
+    temperature = models.CharField(max_length=40, blank=True)
+    detection = models.CharField(max_length=120, blank=True, help_text='PDA 200–600 nm; 254 nm')
+    injection = models.CharField(max_length=40, blank=True, help_text='10 µL')
+    notes = models.TextField(blank=True)
+    archived = models.BooleanField(default=False)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['name']
+
+
+class PlanCard(models.Model):
+    """A planned experiment on the plan board: an idea, or a day of this week. Started, it becomes an entry with the
+    plan written in."""
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name='plan_cards')
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
+    title = models.CharField(max_length=300)
+    plan = models.TextField(blank=True, help_text='What to do, as it goes into the entry')
+    day = models.DateField(null=True, blank=True, help_text='The day it is planned for; empty: an idea, not yet planned')
+    position = models.FloatField(default=0)
+    template = models.ForeignKey('Template', on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    repeat_of = models.ForeignKey(Experiment, on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+                                  help_text='Started as a repeat of this entry')
+    entry = models.ForeignKey(Experiment, on_delete=models.SET_NULL, null=True, blank=True, related_name='plan_cards',
+                              help_text='The entry it became')
+    created_at = models.DateTimeField(auto_now_add=True)
+    done_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['day', 'position', 'id']
+
+
+def knowledge_path(instance, filename):
+    return f'knowledge/{uuid.uuid4().hex[:12]}/{os.path.basename(filename)}'
+
+
+class KnowledgeDoc(models.Model):
+    """A document of the lab's past work, added to the knowledge library: a group paper, a thesis chapter, an old
+    procedure, notes. Its text is read on upload; an AI reading (optional, when the administrators turned it on) adds a
+    summary and the procedures and compounds it describes, so newer entries are linked to it."""
+    KINDS = [('paper', 'Paper'), ('thesis', 'Thesis or chapter'), ('procedure', 'Procedure'), ('notes', 'Notes'), ('other', 'Other')]
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, null=True, blank=True, related_name='knowledge',
+                                help_text='Only for this project\'s members; empty: the whole lab')
+    title = models.CharField(max_length=400)
+    kind = models.CharField(max_length=12, choices=KINDS, default='paper')
+    authors = models.CharField(max_length=400, blank=True)
+    year = models.PositiveIntegerField(null=True, blank=True)
+    doi = models.CharField(max_length=200, blank=True)
+    file = models.FileField(upload_to=knowledge_path, max_length=500, blank=True)
+    original_name = models.CharField(max_length=255, blank=True)
+    size = models.BigIntegerField(default=0)
+    sha256 = models.CharField(max_length=64, blank=True)
+    text = models.TextField(blank=True, help_text='The words of the document, for search and linking')
+    summary = models.TextField(blank=True)
+    extracted = models.JSONField(default=dict, blank=True, help_text='{procedures: [{title, text, compounds: [{name, smiles, inchikey}], conditions, yield}], keywords}')
+    status = models.CharField(max_length=12, default='stored', help_text='stored, read, analysing, analysed, failed')
+    error = models.TextField(blank=True)
+    analysed_by = models.CharField(max_length=60, blank=True, help_text='The AI model that read it')
+    analysed_at = models.DateTimeField(null=True, blank=True)
+    uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-year', 'title']

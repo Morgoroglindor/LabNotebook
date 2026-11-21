@@ -452,7 +452,7 @@ class SampleViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.Cre
     def perform_update(self, serializer):
         serializer.validated_data.pop('project', None)
         serializer.validated_data.pop('experiment', None)        # the code depends on these: they stay
-        before = {f: getattr(serializer.instance, f) for f in ('name', 'smiles', 'inchikey', 'notes', 'location', 'amount', 'appearance')}
+        before = {f: getattr(serializer.instance, f) for f in ('name', 'smiles', 'inchikey', 'notes', 'location', 'amount', 'appearance', 'parent')}
         s = serializer.save()
         for f, old in before.items():
             if getattr(s, f) != old:
@@ -483,12 +483,22 @@ class DatasetViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.Up
         return qs
 
     def update(self, request, *args, **kwargs):
-        ds = self.get_object()                                   # only the notes can change
+        ds = self.get_object()                                   # only the notes and the HPLC method can change
         old = ds.notes
         ds.notes = request.data.get('notes', ds.notes)
         ds.save(update_fields=['notes'])
         if ds.notes != old:
             audit(request.user, 'file notes changed', dataset=ds, name=ds.original_name, **{'from': old, 'to': ds.notes})
+        if 'method' in request.data:
+            from .models import LCMethod
+            m = request.data.get('method')
+            method = LCMethod.objects.filter(pk=m, project=ds.sample.project_id).first() if m else None
+            if m and method is None:
+                raise ValidationError({'method': 'No such method in this project.'})
+            if method != ds.method:
+                audit(request.user, 'file method set', dataset=ds, name=ds.original_name, method=method.name if method else None)
+                ds.method = method
+                ds.save(update_fields=['method'])
         return Response(DatasetSerializer(ds).data)
 
     def create(self, request, *args, **kwargs):

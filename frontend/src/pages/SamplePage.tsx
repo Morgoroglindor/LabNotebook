@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, canWrite, formatDate, formatSize, type Dataset, type Project, type Sample } from '../api'
 import DatasetView, { programOf } from '../components/DatasetView'
 import { useTitle } from '../identity'
+import SampleFamily from '../components/SampleFamily'
 import { asHtml, asText, characterize, type CharLine } from '../characterize'
 import { track } from '../telemetry'
 
@@ -90,6 +91,8 @@ export default function SamplePage() {
         <label>Appearance<input defaultValue={sample.appearance} readOnly={!write} placeholder="Red powder" onBlur={e => saveField('appearance', e.target.value)} /></label>
         <Link className="button" to={`/s/${sample.id}/label`} style={{ alignSelf: 'end' }} title="Print a vial label with a QR code to this page">🏷 Label</Link>
       </div>
+
+      <SampleFamily sample={sample} write={write} onChanged={setSample} />
 
       <section className="card">
         <div className="section-head">

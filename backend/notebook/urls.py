@@ -1,7 +1,7 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from . import security, views, views_accounts, views_extra, views_lab, views_more, views_ops, views_science
+from . import security, views, views_accounts, views_bench, views_extra, views_knowledge, views_lab, views_more, views_ops, views_science
 
 router = DefaultRouter()
 router.register('projects', views.ProjectViewSet, basename='project')
@@ -18,6 +18,9 @@ router.register('accounts', views_accounts.AccountViewSet, basename='account')
 router.register('feedback', views_extra.FeedbackViewSet, basename='feedback')
 router.register('references', views_science.ReferenceViewSet, basename='reference')
 router.register('screens', views_science.ScreenViewSet, basename='screen')
+router.register('lc-methods', views_bench.LCMethodViewSet, basename='lc-method')
+router.register('plan', views_bench.PlanCardViewSet, basename='plan')
+router.register('knowledge', views_knowledge.KnowledgeViewSet, basename='knowledge')
 
 urlpatterns = [
     path('auth/me/', views.me),
@@ -34,6 +37,12 @@ urlpatterns = [
     path('status/', views_lab.status_view),
     path('datasets/<int:pk>/fit/', views_lab.fit_kinetics),
     path('datasets/<int:pk>/similar/', views_science.similar),
+    path('si/', views_bench.si_export),
+    path('knowledge/related/', views_knowledge.related),
+    path('knowledge/ask/', views_knowledge.ask),
+    path('knowledge/settings/', views_knowledge.settings_view),
+    path('lab-reactions/', views_bench.lab_reactions),
+    path('samples/<int:pk>/family/', views_bench.sample_family),
     path('errors/', views_ops.errors),
     path('errors/<int:pk>/fixed/', views_ops.error_fixed),
     path('usage/', views_ops.usage),

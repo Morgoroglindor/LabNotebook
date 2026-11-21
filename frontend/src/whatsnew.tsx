@@ -7,6 +7,14 @@ import { useTitle } from './identity'
 export interface Release { id: number; date: string; title: string; items: string[] }
 
 export const RELEASES: Release[] = [
+  { id: 5, date: '2026-11-21', title: 'SI builder, plan board, bench mode, the lab library', items: [
+    '📑 SI on a project: pick entries, number the compounds, get the Supporting Information as one Word file.',
+    '🗂 Plan in the top bar: the week’s experiments as cards; Start one and it becomes the day’s entry with the plan in it.',
+    '📱 Bench on an entry: big buttons for timers, checklist, photo and a quick note (🎤 dictation can be turned on in Your account).',
+    'On an entry: green metrics under the stoichiometry, reaction monitoring when it has several HPLC runs, ⇄ Compare with another entry, and "the lab has done this before".',
+    'Samples: "made from" and ＋ Sample made from this (fractions, recrystallisations). Projects: an HPLC methods tab; pick the method on each run.',
+    '📚 Library: the lab’s past papers, theses and procedures; entries show the documents they relate to.',
+  ] },
   { id: 4, date: '2026-11-21', title: 'Route maps, checklists, calendar, share links', items: [
     'Route tab in a project: how its compounds connect through the entries, with each step\'s yield and the overall yield.',
     '☑ Checklist in the editor: steps you tick at the bench, each with the time it was ticked.',

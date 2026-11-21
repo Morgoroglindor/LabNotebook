@@ -96,9 +96,11 @@ def _browser(ua):
 # ------------------------------------------------------------------------------------------------------ usage
 # what the page counts (telemetry.ts): its pages, and these tools; anything else is ignored
 PAGES = {'projects', 'project summary', 'project', 'final procedure', 'entry', 'label', 'sample', 'labels sheet', 'compare',
-         'search', 'calendar', 'calibration', 'status', 'your account', 'accounts', 'feedback', "what's new"}
+         'search', 'calendar', 'calibration', 'status', 'your account', 'accounts', 'feedback', "what's new",
+         'si', 'plan', 'bench', 'compare entries', 'library'}
 TOOLS = {'checklist', 'solution', 'cite', 'timer insert', 'timer start', 'scan', 'similar spectra', 'screening run',
-         'photo mark-up', 'characterisation copy', 'labels print (sheet)', 'label print', 'outcome', 'share link'}
+         'photo mark-up', 'characterisation copy', 'labels print (sheet)', 'label print', 'outcome', 'share link',
+         'si export', 'monitoring', 'plan start', 'bench mode', 'dictation', 'library ask', 'library analyse'}
 KNOWN = TOOLS | {f'page: {p}' for p in PAGES}
 
 

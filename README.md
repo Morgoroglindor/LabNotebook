@@ -167,6 +167,27 @@ the lab's own programs:
   browsers*: errors in people's pages, sent automatically with the page they were on (counted, not repeated; "Fixed"
   hides one until it comes back); *What is used*: how often each page and tool is opened, per person and day — counts
   only, never what was written.
+- **Supporting Information** (📑 SI on a project): pick entries, order and number the compounds, get one Word file with
+  each one's scheme, reagents table, procedure and characterisation (its saved final procedure, else the draft).
+- **Reaction monitoring** (on an entry with several HPLC runs of its samples): peaks matched across the runs by
+  retention time (± 0.15 min), area % against time, the times and peak names editable; says when the composition
+  stopped changing (no peak moved by more than 2 % between the last two runs).
+- **Green metrics** (under the stoichiometry): atom economy, E-factor and PMI of the reagents (solvents and work-up are
+  not in the table, so not included).
+- **The lab has done this before** (side of an entry): earlier entries of your projects with the same product or a
+  similar reaction (InChIKey skeletons, then Morgan fingerprints with RDKit), with conditions, yield and outcome.
+- **Compare entries** (⇄ Compare): two entries side by side, differences highlighted; their data in one overlay.
+- **Sample family** (sample page): "made from" and ＋ Sample made from this (fractions, recrystallisations), shown as a tree.
+- **HPLC methods** (project tab): column, eluents, gradient, flow, detection written once and picked on each run;
+  comparing runs of different methods warns.
+- **Plan board** (🗂 in the top bar): the week's experiments as cards per person (ideas, days, the weekend); Start
+  makes the day's entry (a repeat, or the usual sections) with the plan written in.
+- **Bench mode** (📱 Bench on an entry): big buttons for a phone at the bench, gloves on: its timers, checklist, a
+  photo, a quick note with the time. **Dictation** (🎤, off until turned on in Your account): the browser's own speech
+  recognition, which sends the sound to its maker (Google, Apple); the notebook only gets the text.
+- **Library** (📚 in the top bar): the lab's past papers, theses, procedures and notes, added by administrators (PDF,
+  Word or text; for the whole lab or one project's members). Their text is read and searched; an entry shows the
+  documents it relates to (the same compound, or its words). See *The AI assistant* below for reading them with Claude.
 - **Automatic checks**: `.github/workflows/checks.yml` runs the backend tests, the type check / build and the browser
   tests on GitHub at every push.
 
@@ -334,6 +355,34 @@ is written to `tester-link.txt` in the project folder. After `tunnel-stop.ps1` i
 
 **Backups**: `deploy/backup.sh` every night from cron (database + uploaded files, 14 days kept), then copy `backups/`
 off the server. Uploaded files can instead go to S3-compatible storage (`S3_*` in `.env`).
+
+## The AI assistant (optional)
+
+The library can let Claude (Anthropic's model `claude-opus-5-5`) read its documents and answer questions about them:
+for each document it writes a summary and lists the procedures it describes, with their conditions, yields and
+compounds (with a SMILES only when the document makes the structure certain; the browser turns those into InChIKeys,
+so entries making the same compound are linked to the document). "✦ Ask" answers a question from the library's most
+related documents and lists them. It is **off** until an administrator sets, in the server's `.env`:
+
+```
+AI_ASSISTANT=on
+ANTHROPIC_API_KEY=sk-ant-...        (made at console.anthropic.com; usage is billed to that account)
+```
+
+then restarts the backend (`docker compose up -d backend`). What it means:
+
+- **Data**: a document an administrator asks it to read (the PDF itself, or its text), and the documents used for a
+  question, are sent to Anthropic's API. Under Anthropic's commercial terms, API data is not used to train its models (check the terms of
+  the account the key belongs to). Do not send documents the
+  lab may not share with an outside service (unpublished work under an agreement, for instance): keep those out of
+  the library, or leave the AI off and use the library's search and linking, which never leave the server.
+- **Cost**: per document and per question, at Anthropic's API prices ($4 per million tokens read, $20 per million
+  written): a 20-page paper is roughly 10–30 US cents to read; a question reads up to five related documents, so from
+  a few cents (short procedures) to about a dollar (whole theses). Each reading and question is in the history (who,
+  which document, which model).
+- **Trust**: what it lists is an AI's reading: the procedures show the text they came from, and an answer the documents
+  it used; check against the original. If the model declines a request, the API retries it on another model
+  (`fallbacks: "default"`); a document it cannot read shows why.
 
 ## Security
 

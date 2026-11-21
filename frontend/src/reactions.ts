@@ -2,9 +2,9 @@
 // same stoichiometry rules as the entry page (stoich.ts, from Kekulex's stoich.py).
 import type { Molecule, ReactionRow, StoredMolecule } from './api'
 import { compute, type Grid } from './stoich'
-import { journal } from './pages/ProcedurePage'
+import { journal } from './procedure'
 
-const asMolecule = (m: StoredMolecule): Molecule => ({ smiles: m.smiles, inchikey: m.inchikey, formula: m.formula, exact: 0, mw: m.mw || 0,
+export const asMolecule = (m: StoredMolecule): Molecule => ({ smiles: m.smiles, inchikey: m.inchikey, formula: m.formula, exact: 0, mw: m.mw || 0,
   role: (m.role as Molecule['role']) || null })
 
 export interface Facts { product: string; scale: string; yieldPct: number | null; purity: number | null; hplcRt: number | null; lambdaMax: number | null; complete: boolean }

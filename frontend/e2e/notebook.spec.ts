@@ -382,7 +382,7 @@ test("status: files unchanged, browser errors reported; what's new shown once", 
   await page.getByLabel('User name').fill('ana')
   await page.getByLabel('Password').fill(PW)
   await page.getByRole('button', { name: 'Log in' }).click()
-  await expect(page.locator('.whats-new')).toContainText('Route maps, checklists')
+  await expect(page.locator('.whats-new')).toContainText('SI builder, plan board')
   await page.locator('.whats-new').getByRole('button', { name: 'Got it' }).click()
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible()
@@ -393,4 +393,76 @@ test("status: files unchanged, browser errors reported; what's new shown once", 
   await expect(page.getByText('✓ All files as stored')).toBeVisible({ timeout: 30_000 })
   await page.reload()
   await expect(page.locator('section').filter({ hasText: 'Errors in browsers' })).toContainText('E2E test error')
+})
+
+test('green metrics, done before, compare, family, HPLC method, SI, plan board, bench mode', async ({ page }) => {
+  await login(page, 'bruno')
+  await page.getByText('Demo: methyl benzoate').first().click()
+  await page.getByRole('link', { name: /Fischer esterification of benzoic acid/ }).first().click()
+  await expect(page.locator('.green')).toContainText('atom economy')
+  // the screening test made a repeat of this reaction: the lab has done it before
+  await expect(page.locator('.done-before')).toContainText('same reaction')
+  await page.locator('.done-before a', { hasText: 'compare with this entry' }).first().click()
+  await expect(page.locator('.compare-entries')).toContainText('Yield')
+  await page.goBack()
+  const entry = page.url()
+
+  // a sample made from the demo sample, and an HPLC method on its run
+  await page.getByRole('link', { name: /-001-1/ }).first().click()
+  page.once('dialog', d => d.accept('Methyl benzoate, distilled'))
+  await page.getByRole('button', { name: '＋ Sample made from this' }).click()
+  await expect(page.locator('.family-tree')).toContainText('Methyl benzoate, distilled')
+  await page.locator('.crumbs a').nth(1).click()
+  await page.getByRole('button', { name: 'HPLC methods' }).click()
+  await page.getByRole('button', { name: '＋ New HPLC method' }).click()
+  await page.getByLabel('Name').last().fill('C18, 20 min gradient')
+  await page.getByLabel('Column', { exact: true }).fill('C18 150 × 4.6 mm')
+  await page.getByRole('button', { name: 'Add the method' }).click()
+  await expect(page.locator('.method')).toContainText('C18 150 × 4.6 mm')
+
+  // the SI of two entries as one Word file
+  await page.getByRole('link', { name: '📑 SI' }).click()
+  await page.locator('table input[type=checkbox]').first().check()
+  await expect(page.locator('.si-order li')).toHaveCount(1)
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: '⤓ Word (.docx)' }).click()
+  expect((await download).suggestedFilename()).toMatch(/\.docx$/)
+
+  // plan a card for today and start it
+  await page.getByRole('link', { name: 'Plan' }).click()
+  await page.locator('.plan-col.today .plan-add').click()
+  await page.getByPlaceholder('What: Suzuki coupling, 5 g scale').fill('Ester at 10 g')
+  await page.getByPlaceholder('The plan: amounts, conditions, what to check…').fill('Benzoic acid 12.2 g')
+  await page.locator('.plan-card.new').getByRole('button', { name: 'Add' }).click()
+  await page.locator('.plan-card', { hasText: 'Ester at 10 g' }).getByRole('button', { name: 'Start' }).click()
+  await expect(page.locator('input.sheet-title')).toHaveValue('Ester at 10 g')
+  await expect(page.locator('.sheet-section .tiptap').first()).toContainText('Benzoic acid 12.2 g')
+
+  // bench mode: a quick note
+  await page.goto(entry)
+  await page.getByRole('link', { name: '📱 Bench' }).click()
+  await page.locator('.bench-note').fill('Colour turned pale yellow')
+  await page.getByRole('button', { name: /Add the note/ }).click()
+  await expect(page.locator('.bench-note')).toHaveValue('')
+  await page.getByRole('link', { name: '← full page' }).click()
+  await expect(page.locator('.sheet-section .tiptap').first()).toContainText('Colour turned pale yellow')
+})
+
+test('library: an administrator adds an old procedure; a matching entry shows it', async ({ page }) => {
+  await login(page, 'ana')
+  await page.getByRole('link', { name: 'Library' }).click()
+  await page.getByRole('button', { name: '＋ Add a document' }).click()
+  await page.locator('.lib-add input[type=file]').setInputFiles({ name: 'old-esterification.txt', mimeType: 'text/plain',
+    buffer: Buffer.from('2018 procedure. Fischer esterification of benzoic acid with methanol and sulfuric acid, reflux 4 h, 76 % yield.') })
+  await page.getByLabel('Title').fill('Esterifications 2018')
+  await page.getByRole('button', { name: 'Add to the library' }).click()
+  await expect(page.locator('.library')).toContainText('Esterifications 2018')
+  await page.getByPlaceholder(/Search the library/).fill('sulfuric')
+  await page.getByRole('button', { name: 'Search' }).click()
+  await expect(page.locator('.library li')).toHaveCount(1)
+  // an entry about an esterification shows the 2018 procedure beside it
+  await page.goto('/')
+  await page.getByText('Browser test project').click()
+  await page.getByRole('link', { name: 'E2E esterification' }).first().click()
+  await expect(page.locator('.side-card', { hasText: "From the lab's library" })).toContainText('Esterifications 2018')
 })
