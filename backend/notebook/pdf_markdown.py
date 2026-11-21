@@ -13,11 +13,26 @@ Built on pdfminer.six (MIT), which gives each character's position, size and fon
              a paragraph ("General Procedure 3"); a bold run-in heading ("Methyl 4-nitrobenzoate (3). To a …") stays
              the start of its paragraph, as procedures are found by it.
 Text inside figures (schemes, spectra) is left out; so are runs of short fragments (atom labels of a drawn scheme).
+
+Scanned pages (an image and next to no text: old theses, printed procedures) are read by OCR when the server has
+Tesseract (Apache licence; English and Portuguese by default, OCR_LANGUAGES): each page is drawn by pypdfium2
+(BSD/Apache) at 300 dpi, Tesseract gives its words with their positions, and those go through the same layout as the
+text of a PDF (rows, columns, paragraphs, line-end hyphens). OCR runs when most pages are scanned, or on request
+(ocr='all'); a born-digital SI's pages of spectra are images too, and are not worth reading.
 """
 import io
+import os
 import re
+import shutil
 import statistics
+import subprocess
+import tempfile
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+
+OCR_DPI = 300
+OCR_LANGUAGES = os.environ.get('OCR_LANGUAGES', 'eng+por')
+OCR_MAX_PAGES = 500
 
 LIGATURES = str.maketrans({'ﬀ': 'ff', 'ﬁ': 'fi', 'ﬂ': 'fl', 'ﬃ': 'ffi', 'ﬄ': 'ffl', 'ﬅ': 'st', '\xad': '', ' ': ' '})
 PAGE_NUMBER = re.compile(r'^(?:page\s*)?(?:S\s?[-–]?\s?)?\d{1,4}(?:\s*(?:of|/)\s*\d{1,4}|\s+\d{1,4})?$', re.I)
@@ -150,15 +165,171 @@ def _is_fragment(text):
     return len(text) <= 6 or (len(text) <= 14 and ' ' not in text and not re.search(r'[a-z]{4}', text))
 
 
-def to_markdown(data):
-    """The PDF (bytes) as Markdown text."""
+def _has_image(item):
+    from pdfminer.layout import LTFigure, LTImage
+    return isinstance(item, LTImage) or (isinstance(item, LTFigure) and any(_has_image(i) for i in item))
+
+
+def ocr_available():
+    return shutil.which('tesseract') is not None
+
+
+def to_markdown(data, ocr=None, info=None):
+    """The PDF (bytes) as Markdown text. ocr: None (never), 'auto' (the scanned pages, when most pages are scanned) or
+    'all' (every scanned page). info, if given, gets pages, scanned (pages that look scanned) and ocr_pages."""
     from pdfminer.high_level import extract_pages
     from pdfminer.layout import LAParams
     params = LAParams(line_margin=0.3, char_margin=3.0, word_margin=0.15, boxes_flow=None)
-    pages = []
+    raw = []
     for page in extract_pages(io.BytesIO(data), laparams=params):
-        rows, two = _layout(_lines(page), page.width)
-        pages.append((page.height, page.width, rows, two))
+        lines = _lines(page)
+        raw.append([page.height, page.width, lines, sum(len(l.text) for l in lines) < 30 and any(_has_image(i) for i in page)])
+    scanned = [i for i, r in enumerate(raw) if r[3]]
+    if info is not None:
+        info.update(pages=len(raw), scanned=len(scanned), ocr_pages=0)
+    if ocr and scanned and ocr_available() and (ocr == 'all' or len(scanned) >= 0.5 * len(raw)):
+        sizes = Counter(l.size for r in raw for l in r[2] for _ in range(len(l.text)))
+        normal = sizes.most_common(1)[0][0] if sizes else 10.0
+        for i, lines in ocr_pages(data, scanned[:OCR_MAX_PAGES], normal).items():
+            raw[i][2] = lines
+        if info is not None:
+            info['ocr_pages'] = min(len(scanned), OCR_MAX_PAGES)
+    pages = []
+    for height, width, lines, _scan in raw:
+        rows, two = _layout(lines, width)
+        pages.append((height, width, rows, two))
+    return _markdown(pages)
+
+
+def image_markdown(data, name):
+    """A photo or scan (PNG, JPEG, TIFF) as Markdown, by OCR; '' without Tesseract."""
+    if not ocr_available():
+        return ''
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, 'page' + os.path.splitext(name)[1].lower())
+        with open(path, 'wb') as f:
+            f.write(data)
+        lines, height, width = _tesseract(path)
+    rows, two = _layout(lines, width)
+    return _markdown([(height, width, rows, two)])
+
+
+def ocr_pages(data, indices, normal=10.0):
+    """{page index: lines} for the given pages, drawn by pypdfium2 and read by Tesseract, a few pages at once."""
+    import pypdfium2 as pdfium
+    workers = max(1, min(8, (os.cpu_count() or 2) // 2))
+    out = {}
+    pdf = pdfium.PdfDocument(data)
+    try:
+        with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(max_workers=workers) as pool:
+            for start in range(0, len(indices), workers):      # a batch at a time: a drawn page is ~8 MB
+                jobs = {}
+                for i in indices[start:start + workers]:
+                    page = pdf[i]
+                    width, height = page.get_size()
+                    path = os.path.join(tmp, f'{i}.pgm')
+                    _write_pgm(path, page.render(scale=OCR_DPI / 72, grayscale=True))
+                    page.close()
+                    jobs[i] = pool.submit(_tesseract, path, height, width, normal)
+                for i, job in jobs.items():
+                    out[i] = job.result()[0]
+                    os.remove(os.path.join(tmp, f'{i}.pgm'))
+    finally:
+        pdf.close()
+    return out
+
+
+def _write_pgm(path, bitmap):
+    """A grayscale bitmap as a PGM file (which Tesseract reads; no imaging library needed)."""
+    w, h, stride = bitmap.width, bitmap.height, bitmap.stride
+    buf = bytes(bitmap.buffer)
+    channels = stride // w if stride // w in (1, 3, 4) else 1
+    with open(path, 'wb') as f:
+        f.write(f'P5 {w} {h} 255\n'.encode())
+        if channels == 1 and stride == w:
+            f.write(buf)
+        else:
+            for y in range(h):
+                row = buf[y * stride:y * stride + w * channels]
+                f.write(row[::channels] if channels > 1 else row)
+
+
+def _tesseract(path, height=None, width=None, normal=10.0):
+    """The text lines Tesseract finds on a page image, in PDF points (from the top-left pixels it reports), and the
+    page's height and width in points. Words it is unsure of (a line's mean confidence under 40) are left out; lines
+    far apart on one baseline are cut into cells, as for a PDF. Sizes: the document's text size, larger for lines
+    much taller than most (headings)."""
+    run = subprocess.run(['tesseract', path, 'stdout', '-l', OCR_LANGUAGES, '--psm', '3', 'tsv'], capture_output=True,
+                         text=True, encoding='utf-8', errors='replace', timeout=600, env={**os.environ, 'OMP_THREAD_LIMIT': '1'})
+    if run.returncode:
+        raise RuntimeError(f'tesseract: {run.stderr.strip()[-300:]}')
+    px_w = px_h = None
+    words = {}
+    for row in run.stdout.splitlines()[1:]:
+        c = row.split('\t')
+        if len(c) < 12:
+            continue
+        if c[0] == '1':
+            px_w, px_h = int(c[8]), int(c[9])
+        elif c[0] == '5' and c[11].strip():
+            words.setdefault((int(c[2]), int(c[3]), int(c[4])), []).append(
+                (int(c[6]), int(c[7]), int(c[8]), int(c[9]), float(c[10]), c[11].strip()))
+    if not px_w:
+        return [], height or 792, width or 612
+    width = width or px_w * 72 / OCR_DPI
+    height = height or px_h * 72 / OCR_DPI
+    sx, sy = width / px_w, height / px_h
+    lines = []
+    for ws in words.values():
+        conf = sum(w[4] for w in ws) / len(ws)
+        line = ' '.join(w[5] for w in ws)
+        if (conf < 40
+                or (len(ws) >= 3 and not re.search(r'[A-Za-zÀ-ÿ]{4}', line) and not re.search(r'\d[.,]\d', line)
+                    and sum(ch.isdigit() for ch in line) < 0.3 * len(line))):        # (IR data are mostly digits)
+            continue                                             # unsure, or the atom labels of a drawn structure
+        ws.sort()
+        tall = max(w[3] for w in ws)
+        seg = [ws[0]]
+        for w in ws[1:] + [None]:
+            if w is not None and w[0] - (seg[-1][0] + seg[-1][2]) < 1.5 * tall:
+                seg.append(w)
+                continue
+            text = _fix_ocr(' '.join(x[5] for x in seg).translate(LIGATURES))
+            top, bottom = min(x[1] for x in seg), max(x[1] + x[3] for x in seg)
+            lines.append(Line(seg[0][0] * sx, (seg[-1][0] + seg[-1][2]) * sx, height - bottom * sy, height - top * sy,
+                              text, (bottom - top) * sy, False))
+            if w is not None:
+                seg = [w]
+    if lines:
+        med = statistics.median(l.size for l in lines)
+        for l in lines:
+            l.size = normal if l.size < 1.35 * med else round(normal * (1.4 if l.size < 2 * med else 1.8), 1)
+    return lines, height, width
+
+
+# Tesseract's usual misreadings of chemistry (subscripts and superscripts are small on a scan): measured on scans of
+# ACS, Beilstein and Org. Synth. pages ("CDCls" 32 times, "CDCIs" 11, "'H NMR" 19, "ºC NMR"/"SC NMR" 8 …).
+OCR_FIXES = [
+    (r'\bCDC[lI1|][s3:;,]?(?![A-Za-z0-9])', 'CDCl3'), (r'\bCHC[lI1|][s3:;,](?![A-Za-z0-9])', 'CHCl3'),
+    (r'\bCH[,2z]C[lI1|][,2z](?![A-Za-z0-9])', 'CH2Cl2'), (r'\b(?:DMSO|dmso)[-–]d[eé6](?![A-Za-z0-9])', 'DMSO-d6'),
+    (r'(?<![\w])(?:[\'‘’`!|]1?|1)H NMR', '1H NMR'), (r'(?<![\w\d])(?:[\'‘’`]*[°ºS]+|[\'‘’`]+|\(°)?C NMR', '13C NMR'),
+    (r'(?<![\w\d])[\'‘’`°º]+F NMR', '19F NMR'), (r'(?<![\w\d])[\'‘’`°º]+P NMR', '31P NMR'),
+    (r'\bMgSO[,.;4]?(?=[\s,).;]|$)', 'MgSO4'), (r'\bNa[,2z]SO[,.;4]?(?=[\s,).;]|$)', 'Na2SO4'),
+    (r'\bNaHCO[,.;s3]?(?=[\s,).;]|$)', 'NaHCO3'), (r'\bK[,2z]CO[,.;s3](?=[\s,).;]|$)', 'K2CO3'),
+    (r'\bCs[,2z]CO[,.;s3](?=[\s,).;]|$)', 'Cs2CO3'), (r'\bEt[,2z]O\b', 'Et2O'), (r'\bEt[s3]N\b', 'Et3N'),
+    (r'(\d) ?[*º˚]C\b', r'\1 °C'), (r'\bNH[s4]Cl\b', 'NH4Cl'),
+    (r'(?<=[a-z][a-km-z]y)!(?=[\s),\-\]]|$)', 'l'),                  # "Buty!", "pheny!": the l of -yl read as "!"
+]
+
+
+def _fix_ocr(text):
+    for pattern, repl in OCR_FIXES:
+        text = re.sub(pattern, repl, text)
+    return text
+
+
+def _markdown(pages):
+    """Markdown from laid-out pages: (height, width, rows, two columns)."""
     repeated = _repeated([(h, rows) for h, _w, rows, _t in pages])
 
     weights = Counter()

@@ -9,8 +9,9 @@ interface Compound { name: string; role: string; smiles: string; inchikey?: stri
 interface Procedure { title: string; text: string; conditions: string; yield: string; compounds: Compound[]; checked?: boolean }
 export interface KDoc { id: number; project: number | null; project_code: string | null; title: string; kind: string; kind_label: string; authors: string
   year: number | null; doi: string; original_name: string; size: number; summary: string; extracted: { procedures?: Procedure[]; keywords?: string[] }
-  status: string; error: string; analysed_by: string; analysed_at: string | null; uploaded_by: User; uploaded_at: string; has_text: boolean }
-interface Settings { ai: boolean; provider: 'local' | 'anthropic' | null; model: string | null; admin: boolean }
+  status: string; error: string; analysed_by: string; analysed_at: string | null; uploaded_by: User; uploaded_at: string; has_text: boolean; ocr_pages: number }
+interface Settings { ai: boolean; provider: 'local' | 'anthropic' | null; model: string | null; admin: boolean; ocr: boolean }
+const SCANS = ['.pdf', '.png', '.jpg', '.jpeg', '.tif', '.tiff']
 
 const KINDS: [string, string][] = [['paper', 'Paper'], ['thesis', 'Thesis or chapter'], ['procedure', 'Procedure'], ['notes', 'Notes'], ['other', 'Other']]
 
@@ -28,7 +29,7 @@ export default function LibraryPage() {
   const load = () => api.get<KDoc[]>(`knowledge/${q ? `?q=${encodeURIComponent(q)}` : ''}`).then(setDocs)
   useEffect(() => { load() }, [q])                         // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { api.get<Settings>('knowledge/settings/').then(setSettings) }, [])
-  const analysing = docs?.some(d => d.status === 'analysing')
+  const analysing = docs?.some(d => d.status === 'analysing' || d.status === 'reading')
   useEffect(() => { if (!analysing) return; const t = setInterval(load, 5000); return () => clearInterval(t) }, [analysing])   // eslint-disable-line react-hooks/exhaustive-deps
   if (!docs || !settings) return <div className="page muted">Loading…</div>
   return (
@@ -51,7 +52,7 @@ export default function LibraryPage() {
           <li key={d.id} className="card">
             <button className="link lib-title" onClick={() => setOpen(open === d.id ? null : d.id)}>{d.title}</button>
             <div className="muted small">{d.kind_label}{d.year ? ` · ${d.year}` : ''}{d.authors && ` · ${d.authors}`}{d.project_code ? ` · ${d.project_code} only` : ''}
-              {' · '}{d.extracted.procedures?.length ? `${d.extracted.procedures.length} procedures` : d.status === 'analysing' ? '✦ being read…' : d.status === 'failed' ? <span className="error">not read: {d.error}</span> : d.has_text ? 'text searchable' : 'no text (scanned?)'}</div>
+              {' · '}{d.extracted.procedures?.length ? `${d.extracted.procedures.length} procedures` : d.status === 'analysing' ? '✦ being read…' : d.status === 'reading' ? '🔍 reading the scanned pages…' : d.status === 'failed' ? <span className="error">not read: {d.error}</span> : d.has_text ? 'text searchable' : 'no text (scanned?)'}</div>
             {open === d.id && <DocDetail d={d} settings={settings} onChanged={load} />}
           </li>))}</ul>
       )}
@@ -81,7 +82,7 @@ function AddForm({ ai, onDone }: { ai: boolean; onDone: () => void }) {
   const set = (k: string, v: string | boolean) => setF({ ...f, [k]: v })
   return (
     <form className="card lib-add" onSubmit={save}>
-      <label>File (PDF, Word or text)<input ref={file} type="file" accept=".pdf,.docx,.txt,.md" required /></label>
+      <label>File (PDF, Word, text, or a scan or photo of pages)<input ref={file} type="file" accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.tif,.tiff" required /></label>
       <label>Title<input value={f.title} onChange={e => set('title', e.target.value)} placeholder="(the file name if empty)" /></label>
       <div className="lib-row">
         <label>Kind<select value={f.kind} onChange={e => set('kind', e.target.value)}>{KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
@@ -122,9 +123,16 @@ function DocDetail({ d, settings, onChanged }: { d: KDoc; settings: Settings; on
         {d.doi && <a className="button small ghost" href={`https://doi.org/${d.doi}`} target="_blank" rel="noreferrer">doi:{d.doi}</a>}
         {settings.admin && settings.ai && d.status !== 'analysing' && <button className="small" onClick={async () => { track('library analyse'); await api.post(`knowledge/${d.id}/analyse/`, {}); onChanged() }}>
           ✦ {d.analysed_at ? 'Read again with the AI' : 'Let the AI read it'}</button>}
+        {settings.admin && settings.ocr && d.original_name && SCANS.some(x => d.original_name.toLowerCase().endsWith(x))
+          && d.status !== 'reading' && d.status !== 'analysing' && <button className="small" title="Read the pages that are pictures (scans) by OCR"
+            onClick={async () => { track('library ocr'); await api.post(`knowledge/${d.id}/ocr/`, {}); onChanged() }}>
+          🔍 {d.ocr_pages ? 'Read the scanned pages again' : 'Read scanned pages'}</button>}
         {settings.admin && <button className="small ghost" onClick={async () => { if (confirm(`Remove “${d.title}” from the library?`)) { await api.del(`knowledge/${d.id}/`); onChanged() } }}>Remove</button>}
         <span className="muted small">added by {d.uploaded_by.name}, {formatDate(d.uploaded_at)}{d.analysed_at && ` · read by ${d.analysed_by} ${formatDate(d.analysed_at)}`}</span>
       </div>
+      {d.ocr_pages > 0 && <p className="note small">🔍 The text of {d.ocr_pages === 1 ? 'one page' : `${d.ocr_pages} pages`} was read from a scan (OCR): words are
+        nearly always right, but numbers, subscripts and superscripts less so. Check amounts and yields against the original.</p>}
+      {d.error && d.status !== 'failed' && <p className="error small">{d.error}</p>}
       {d.summary && <p>{d.summary}</p>}
       {d.extracted.keywords?.length ? <p className="small">{d.extracted.keywords.map(k => <span key={k} className="chip" style={{ marginRight: '.3rem' }}>{k}</span>)}</p> : null}
       {d.extracted.procedures?.map((p, i) => (

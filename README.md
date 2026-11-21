@@ -389,6 +389,16 @@ How the library reads a document:
   headings, tables, and two-column pages in reading order; it leaves out running heads, footers, page numbers and the
   atom labels of drawn schemes, and mends words broken at line ends while keeping the hyphens of chemical names
   ("tetrahydro-2H-" + "thiopyran"). About 1 s for a 10-page paper, 10–20 s for a 100-page SI.
+- **Scans** (old theses, printed procedures, photos of pages): pages that are pictures with no text are read by OCR,
+  with Tesseract (Apache licence, in the Docker image; English and Portuguese, `OCR_LANGUAGES=eng+por`). Each page is
+  drawn by pypdfium2 (BSD/Apache), Tesseract gives its words with their positions, and they go through the same layout
+  as above; chemistry's usual misreadings are corrected ("CDCls" → CDCl3, "'H NMR" → 1H NMR, "MgSO," → MgSO4) and the
+  labels of drawn structures left out. A scanned upload is answered at once and read in the background (a page takes
+  about half a second); a PDF that is mostly text is not OCR'd (an SI's spectra are pictures too), but
+  "🔍 Read scanned pages" reads its scanned pages on request. Measured on pages turned into 200-dpi scans of six
+  documents (ACS, Beilstein, Org. Synth., two Portuguese Química Nova articles): 96–99 % of the words and 90–98 % of the
+  numbers come back (68 % in a paper full of formulas, whose subscripts and superscripts are small on a scan). The
+  library says which documents were OCR'd: check their amounts and yields against the original.
 - **Procedures**: the model reads the text without the characterisation paragraphs (NMR, HRMS, IR, Rf, m.p.), the
   reference list, notes and discussion, in parts of 12,000 characters. For each part it lists the start of each
   procedure's heading, its conditions and what it uses; the notebook finds that heading in the text and copies the
@@ -422,7 +432,8 @@ Without grounding, the model copied names and yields between similar entries; it
 Before this, question prompts were longer than the model's window and Ollama cut their start (the instructions); the
 passages are now sized to fit.
 
-Licences: pdfminer.six and OPSIN are MIT; pypdf (BSD) reads the text of a PDF the Markdown reader cannot lay out.
+Licences: pdfminer.six and OPSIN are MIT, Tesseract Apache-2.0, pypdfium2 BSD/Apache; pypdf (BSD) reads the text of a PDF the
+Markdown reader cannot lay out. No Ghostscript (AGPL): pages are drawn by pypdfium2.
 
 **Claude, through Anthropic's API (`AI_PROVIDER=anthropic`, with `ANTHROPIC_API_KEY=sk-ant-...`):** Anthropic's model
 `claude-opus-5-5`, which reads a whole PDF at once (figures and tables too) and is more reliable, but:

@@ -4,8 +4,9 @@ FROM python:3.13-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 DJANGO_DEBUG=0
 WORKDIR /app
 
-# Java for OPSIN (compound names -> structures, the knowledge library)
-RUN apt-get update && apt-get install -y --no-install-recommends default-jre-headless && rm -rf /var/lib/apt/lists/*
+# Java for OPSIN (compound names -> structures) and Tesseract with English and Portuguese (OCR of scanned pages), for
+# the knowledge library
+RUN apt-get update && apt-get install -y --no-install-recommends default-jre-headless tesseract-ocr tesseract-ocr-eng tesseract-ocr-por && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt

@@ -61,12 +61,26 @@ def visible_docs(user):
 
 
 # --------------------------------------------------------------------------------------------------- reading text
-def read_text(data, name):
-    """The words of a PDF, Word or text file ('' when it has none we can read, e.g. a scanned PDF)."""
+IMAGES = ('.png', '.jpg', '.jpeg', '.tif', '.tiff')
+
+
+def read_text(data, name, ocr=None, info=None):
+    """The words of a PDF, Word, text or image file ('' when it has none we can read). ocr: None (no OCR: the upload
+    is answered at once), 'auto' or 'all' (see pdf_markdown.to_markdown). info gets pages, scanned and ocr_pages."""
     ext = os.path.splitext(name)[1].lower()
     try:
         if ext == '.pdf':
-            return pdf_text(data)
+            return pdf_text(data, ocr, info)
+        if ext in IMAGES:                                          # a photo or scan of a page: only OCR can read it
+            if info is not None:
+                info.update(pages=1, scanned=1, ocr_pages=0, image=True)
+            if not ocr:
+                return ''
+            from .pdf_markdown import image_markdown
+            text = image_markdown(data, name)
+            if info is not None and text.strip():
+                info['ocr_pages'] = 1
+            return text
         if ext == '.docx':
             from docx import Document
             d = Document(io.BytesIO(data))
@@ -81,13 +95,13 @@ def read_text(data, name):
     return ''
 
 
-def pdf_text(data):
+def pdf_text(data, ocr=None, info=None):
     """A PDF's text as Markdown (the notebook's own reader, pdf_markdown.py): paragraphs whole, headings and tables
     kept, page headers and footers left out, which the AI reads far better than the PDF's broken lines. pypdf's plain
     text when a PDF cannot be laid out (damaged, or not a text PDF)."""
     from .pdf_markdown import to_markdown
     try:
-        return to_markdown(data)
+        return to_markdown(data, ocr=ocr, info=info)
     except Exception as e:                                       # pdfminer is strict about broken files; pypdf less so
         log.warning('pdf_markdown: %s; plain text instead', e)
         from pypdf import PdfReader
@@ -162,26 +176,66 @@ def analyse(doc):
     return json.loads(next(b.text for b in r.content if b.type == 'text')), r.model
 
 
+def _needs_ocr(info, text):
+    """Whether an upload is a scan to read by OCR (in the background): an image, or a PDF most of whose pages are
+    images without text (or with no text at all), on a server that has Tesseract."""
+    from .pdf_markdown import ocr_available
+    scanned = info.get('scanned', 0)
+    return bool(scanned) and ocr_available() and (info.get('image') or not text.strip() or scanned >= 0.5 * info.get('pages', 1))
+
+
+def _ocr_now(doc_id, analyse=False, mode='auto'):
+    """The text of a scanned document by OCR (minutes for a long thesis), then the AI reading if it was asked for."""
+    close_old_connections()
+    doc = KnowledgeDoc.objects.get(pk=doc_id)
+    try:
+        with doc.file.open('rb') as f:
+            data = f.read()
+        info = {}
+        text = read_text(data, doc.original_name, ocr=mode, info=info).replace(chr(0), '')[:MAX_TEXT]
+        if text.strip():
+            doc.text = text
+        doc.ocr_pages = info.get('ocr_pages', 0)
+        doc.error = '' if doc.text.strip() else 'No text found, even by OCR.'
+    except Exception as e:                                         # the file and any text it had stay
+        doc.error = f'OCR failed: {e}'[:500]
+        log.warning('knowledge: OCR of %s failed: %s', doc_id, e)
+    doc.status = 'read' if doc.text.strip() else 'stored'
+    doc.save()
+    close_old_connections()
+    if analyse and doc.status == 'read' and ai_on():
+        doc.status = 'analysing'
+        doc.save(update_fields=['status'])
+        _analyse_now(doc_id)
+
+
+def _ocr_later(doc_id, analyse=False, mode='auto'):
+    threading.Thread(target=_ocr_now, args=(doc_id, analyse, mode), daemon=True).start()
+
+
 def _analyse_later(doc_id, user_id):
-    def run():
-        close_old_connections()
-        doc = KnowledgeDoc.objects.get(pk=doc_id)
-        try:
-            data, model = analyse(doc)
-            doc.summary = data.get('summary', '')
-            from .opsin import add_structures
-            doc.extracted = add_structures({'procedures': data.get('procedures', []), 'keywords': data.get('keywords', [])})
-            doc.status, doc.error, doc.analysed_by, doc.analysed_at = 'analysed', '', model, timezone.now()
-        except Exception as e:                                     # shown on the document; the file and text stay
-            import anthropic
-            doc.status = 'failed'
-            doc.error = ('The AI service refused the API key (check ANTHROPIC_API_KEY).' if isinstance(e, anthropic.AuthenticationError)
-                         else 'The AI service is busy: try again in a while.' if isinstance(e, (anthropic.RateLimitError, anthropic.APIConnectionError))
-                         else str(e)[:500])
-            log.warning('knowledge: analysis of %s failed: %s', doc_id, e)
-        doc.save()
-        close_old_connections()
-    threading.Thread(target=run, daemon=True).start()
+    threading.Thread(target=_analyse_now, args=(doc_id,), daemon=True).start()
+
+
+def _analyse_now(doc_id):
+    """The AI reading of a document: summary, keywords, procedures (with structures from OPSIN)."""
+    close_old_connections()
+    doc = KnowledgeDoc.objects.get(pk=doc_id)
+    try:
+        data, model = analyse(doc)
+        doc.summary = data.get('summary', '')
+        from .opsin import add_structures
+        doc.extracted = add_structures({'procedures': data.get('procedures', []), 'keywords': data.get('keywords', [])})
+        doc.status, doc.error, doc.analysed_by, doc.analysed_at = 'analysed', '', model, timezone.now()
+    except Exception as e:                                     # shown on the document; the file and text stay
+        import anthropic
+        doc.status = 'failed'
+        doc.error = ('The AI service refused the API key (check ANTHROPIC_API_KEY).' if isinstance(e, anthropic.AuthenticationError)
+                     else 'The AI service is busy: try again in a while.' if isinstance(e, (anthropic.RateLimitError, anthropic.APIConnectionError))
+                     else str(e)[:500])
+        log.warning('knowledge: analysis of %s failed: %s', doc_id, e)
+    doc.save()
+    close_old_connections()
 
 
 # ---------------------------------------------------------------------------------------------------------- views
@@ -195,8 +249,8 @@ class KnowledgeSerializer(serializers.ModelSerializer):
         model = KnowledgeDoc
         fields = ['id', 'project', 'project_code', 'title', 'kind', 'kind_label', 'authors', 'year', 'doi', 'original_name',
                   'size', 'sha256', 'summary', 'extracted', 'status', 'error', 'analysed_by', 'analysed_at', 'uploaded_by',
-                  'uploaded_at', 'has_text']
-        read_only_fields = ['original_name', 'size', 'sha256', 'summary', 'status', 'error', 'analysed_by', 'analysed_at']
+                  'uploaded_at', 'has_text', 'ocr_pages']
+        read_only_fields = ['original_name', 'size', 'sha256', 'summary', 'status', 'error', 'analysed_by', 'analysed_at', 'ocr_pages']
 
     def get_has_text(self, d):
         return bool(d.text.strip())
@@ -223,7 +277,7 @@ class KnowledgeViewSet(viewsets.ModelViewSet):
         up = request.FILES.get('file')
         d = request.data
         if not up and not (d.get('text') or '').strip():
-            raise ValidationError({'file': 'Choose a file (PDF, Word or text), or paste the text.'})
+            raise ValidationError({'file': 'Choose a file (PDF, Word, text or a scan), or paste the text.'})
         if up and up.size > MAX_UPLOAD:
             raise ValidationError({'file': 'Larger than 100 MB.'})
         project = None
@@ -239,14 +293,19 @@ class KnowledgeViewSet(viewsets.ModelViewSet):
                            year=int(d['year']) if str(d.get('year') or '').isdigit() else None,
                            original_name=name, size=len(data), sha256=hashlib.sha256(data).hexdigest() if data else '',
                            uploaded_by=request.user)
-        doc.text = (read_text(data, name) if data else d.get('text', '')).replace(chr(0), '')[:MAX_TEXT]   # (PostgreSQL refuses NUL)
-        doc.status = 'read' if doc.text.strip() else 'stored'
+        info = {}
+        doc.text = (read_text(data, name, info=info) if data else d.get('text', '')).replace(chr(0), '')[:MAX_TEXT]   # (PostgreSQL refuses NUL)
+        scanned = bool(data) and _needs_ocr(info, doc.text)
+        doc.status = 'reading' if scanned else 'read' if doc.text.strip() else 'stored'
         if up:
             from django.core.files.base import ContentFile
             doc.file.save(name, ContentFile(data), save=False)
         doc.save()
         audit(request.user, 'library document added', project=project, title=doc.title, sha256=doc.sha256)
-        if ai_on() and d.get('analyse') in (True, 'true', '1', 'on'):
+        wants = ai_on() and d.get('analyse') in (True, 'true', '1', 'on')
+        if scanned:                                                # OCR, then the AI reading, in the background
+            _ocr_later(doc.id, analyse=wants)
+        elif wants:
             doc.status = 'analysing'
             doc.save(update_fields=['status'])
             _analyse_later(doc.id, request.user.id)
@@ -273,6 +332,24 @@ class KnowledgeViewSet(viewsets.ModelViewSet):
         doc.save(update_fields=['status', 'error'])
         audit(request.user, 'library document read by the AI', title=doc.title, model=model_name())
         _analyse_later(doc.id, request.user.id)
+        return Response(KnowledgeSerializer(doc).data)
+
+    @action(detail=True, methods=['post'])
+    def ocr(self, request, pk=None):
+        """Read a document's scanned pages by OCR (all of them, even in a mostly digital PDF), in the background."""
+        _admin(request)
+        from .pdf_markdown import ocr_available
+        if not ocr_available():
+            raise ValidationError({'detail': 'This server has no OCR (Tesseract): see the README.'})
+        doc = self.get_object()
+        if not doc.file or not doc.original_name.lower().endswith(('.pdf',) + IMAGES):
+            raise ValidationError({'detail': 'Only a PDF or a picture of a page can be read by OCR.'})
+        if doc.status in ('reading', 'analysing'):
+            raise ValidationError({'detail': 'It is being read already.'})
+        doc.status, doc.error = 'reading', ''
+        doc.save(update_fields=['status', 'error'])
+        audit(request.user, 'library document read by OCR', title=doc.title)
+        _ocr_later(doc.id, mode='all')
         return Response(KnowledgeSerializer(doc).data)
 
     @action(detail=True, methods=['post'])
@@ -426,4 +503,6 @@ def ask(request):
 
 @api_view(['GET'])
 def settings_view(request):
-    return Response(dict(ai=ai_on(), provider=provider() if ai_on() else None, model=model_name() if ai_on() else None, admin=request.user.is_staff))
+    from .pdf_markdown import ocr_available
+    return Response(dict(ai=ai_on(), provider=provider() if ai_on() else None, model=model_name() if ai_on() else None,
+                         admin=request.user.is_staff, ocr=ocr_available()))
