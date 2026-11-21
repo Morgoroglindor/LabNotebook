@@ -17,3 +17,6 @@ frontend/dist/
 backups/
 backend/e2e.sqlite3
 backend/e2e-media/
+
+# Link for testers, written by tools/lan/autostart.ps1
+tester-link.txt

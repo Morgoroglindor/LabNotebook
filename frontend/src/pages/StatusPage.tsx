@@ -7,6 +7,7 @@ interface Status {
   disk: { total: number; free: number; media: number }; database: { engine: string; size: number }; storage: string
   backups: { last: string; size: number; count: number; age_days: number | null } | null
   counts: Record<string, number>; reading: number
+  addresses: { kind: 'tunnel' | 'lan' | 'domain'; url: string; label: string }[]
   failed: { id: number; name: string; sample: number; sample_code: string; error: string; at: string }[]
 }
 
@@ -33,6 +34,7 @@ export default function StatusPage() {
         <div className="card stat"><div className="muted small">Records</div><div className="big-num">{s.counts.entries} entries</div>
           <div className="muted small">{s.counts.projects} projects · {s.counts.datasets} data files · {s.counts.users} people · {s.counts.events} history events</div></div>
       </div>
+      <Addresses list={s.addresses} />
       <section className="card" style={{ marginTop: '1rem' }}>
         <h2 className="rule-title">Files that could not be read {s.reading > 0 && <span className="muted small">· {s.reading} being read now</span>}</h2>
         {s.failed.length === 0 ? <p className="muted small">None.</p> : (
@@ -42,5 +44,25 @@ export default function StatusPage() {
         )}
       </section>
     </div>
+  )
+}
+
+/** Where people can open the notebook: the public test link first, with a button to copy it for the testers. */
+function Addresses({ list }: { list: Status['addresses'] }) {
+  const [copied, setCopied] = useState('')
+  const copy = (url: string) => navigator.clipboard?.writeText(url).then(() => { setCopied(url); setTimeout(() => setCopied(''), 2000) })
+  const hasTunnel = list.some(a => a.kind === 'tunnel')
+  return (
+    <section className="card" style={{ marginTop: '1rem' }}>
+      <h2 className="rule-title">Addresses</h2>
+      <table className="list compact addresses"><tbody>
+        {list.map(a => (
+          <tr key={a.kind}><td className="small">{a.label}</td>
+            <td><a href={a.url} target="_blank" rel="noreferrer" className="code">{a.url}</a></td>
+            <td><button className="small ghost" onClick={() => copy(a.url)}>{copied === a.url ? 'Copied' : 'Copy'}</button></td></tr>
+        ))}
+      </tbody></table>
+      {!hasTunnel && <p className="muted small">No public test link is open. On the notebook's PC: <code>tools\lan\tunnel.ps1</code>.</p>}
+    </section>
   )
 }

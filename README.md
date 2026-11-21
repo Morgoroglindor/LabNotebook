@@ -274,7 +274,20 @@ it into `.env` (`TUNNEL_ORIGIN`, so logins and saves through it are accepted) an
 the link works only prints the same link; a **new link** comes (and the old one stops working) after the PC restarted,
 after `tools\lan\tunnel-stop.ps1`, or with `tunnel.ps1 -New`. `tools\lan\tunnel-stop.ps1` closes it. While it runs anyone with the link reaches the login page: make each
 tester their own account, and close the link when testing is over. Uploads through the link are limited to 100 MB per
-file (Cloudflare). The PC must stay on and awake.
+file (Cloudflare). The PC must stay on and awake. The current link is on the **Status** page (with a Copy button).
+
+**Start it with Windows** (no terminal or Claude session needed):
+
+```
+powershell -ExecutionPolicy Bypass -File tools\lan\autostart-on.ps1
+```
+
+It adds a scheduled task "Lab notebook (start with Windows)" (no administrator rights) that runs `tools\lan\autostart.ps1`
+hidden at each log-in: it starts Debian and the notebook, checks the tester link every 2 minutes and opens a new one
+when it is gone (after a restart of the PC or of Docker). When the link changes, a Windows notification shows it and it
+is written to `tester-link.txt` in the project folder. After `tunnel-stop.ps1` it leaves the link closed. Log:
+`%LOCALAPPDATA%\LabNotebook\autostart.log`. Undo with `tools\lan\autostart-off.ps1`. The local-network sharing of
+`share.ps1` is not restarted by it: run `share.ps1` again after a restart of the PC (Debian's address changes).
 
 **Backups**: `deploy/backup.sh` every night from cron (database + uploaded files, 14 days kept), then copy `backups/`
 off the server. Uploaded files can instead go to S3-compatible storage (`S3_*` in `.env`).

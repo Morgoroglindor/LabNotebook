@@ -373,6 +373,22 @@ def _dir_size(path):
     return total
 
 
+def _addresses():
+    """Where the notebook can be opened: its domain, this PC's local-network address (tools/lan/share.ps1) and the
+    public test link (tools/lan/tunnel.ps1 writes TUNNEL_ORIGIN into .env and restarts the backend when it changes)."""
+    out = []
+    tunnel = os.environ.get('TUNNEL_ORIGIN', '').strip()
+    if tunnel:
+        out.append(dict(kind='tunnel', url=tunnel, label='Link for testers (any network)'))
+    lan = os.environ.get('LAN_ADDRESS', '').strip()
+    if lan and lan != '127.0.0.1':
+        out.append(dict(kind='lan', url=f'https://{lan}', label='Same network as this PC'))
+    domain = os.environ.get('DOMAIN', '').strip()
+    if domain:
+        out.append(dict(kind='domain', url=f'https://{domain}', label='Main address'))
+    return out
+
+
 @api_view(['GET'])
 def status_view(request):
     if not request.user.is_staff:
@@ -396,7 +412,7 @@ def status_view(request):
     return Response(dict(
         disk=dict(total=disk.total, free=disk.free, media=_dir_size(media) if media.exists() else 0),
         database=dict(engine=db['ENGINE'].rsplit('.', 1)[-1], size=db_size),
-        backups=backups, storage='S3' if os.environ.get('S3_BUCKET') else 'disk',
+        backups=backups, storage='S3' if os.environ.get('S3_BUCKET') else 'disk', addresses=_addresses(),
         counts=dict(projects=visible_projects(request.user).count(), entries=Experiment.objects.count(),
                     datasets=Dataset.objects.count(), events=AuditEvent.objects.count(),
                     users=request.user.__class__.objects.filter(is_active=True).count()),

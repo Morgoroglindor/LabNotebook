@@ -555,6 +555,16 @@ def test_status_is_for_administrators(project, ana, bruno):
     assert r['disk']['free'] > 0 and r['counts']['projects'] >= 1 and r['database']['size'] >= 0   # (the test database lives in memory)
 
 
+def test_status_shows_the_testers_link(project, ana, monkeypatch):
+    ana.is_staff = True
+    ana.save()
+    monkeypatch.setenv('TUNNEL_ORIGIN', 'https://some-words.trycloudflare.com')
+    monkeypatch.setenv('LAN_ADDRESS', '127.0.0.1')                   # the default: not shown
+    r = client_for(ana).get('/api/status/').data
+    assert r['addresses'][0] == dict(kind='tunnel', url='https://some-words.trycloudflare.com', label='Link for testers (any network)')
+    assert 'lan' not in [a['kind'] for a in r['addresses']]
+
+
 def test_administrators_make_accounts_and_reset_passwords(project, ana, bruno):
     assert client_for(bruno).post('/api/accounts/', {'username': 'carla'}, format='json').status_code == 403
     ana.is_staff = True

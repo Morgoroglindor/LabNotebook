@@ -38,11 +38,21 @@ if (-not $keep) {
 Write-Host 'Starting the notebook...'
 Compose up -d --build db backend web | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'docker compose did not start the notebook' }
+# a backend that was just rebuilt takes a few seconds to answer: wait for it before judging the link
+foreach ($i in 1..60) {
+    Compose exec -T backend python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/auth/me/')" | Out-Null
+    if ($LASTEXITCODE -eq 0) { break }
+    Start-Sleep -Seconds 2
+}
 
-# a tunnel that is running and answers keeps its link (unless -New)
+# a tunnel that is running and answers keeps its link (unless -New); a few tries, so a slow answer does not lose it
 $current = (Get-Content $envFile | Where-Object { $_ -match '^TUNNEL_ORIGIN=' }) -replace '^TUNNEL_ORIGIN=', ''
 $running = (Compose ps --status running --services) -contains 'tunnel'
-if (-not $New -and $current -and $running -and (Answers $current)) {
+$works = $false
+if (-not $New -and $current -and $running) {
+    foreach ($i in 1..3) { if (Answers $current) { $works = $true; break }; Start-Sleep -Seconds 5 }
+}
+if ($works) {
     Show $current 'Already open: the same link as before.'
     exit
 }
