@@ -27,8 +27,9 @@ from rest_framework.response import Response
 from .models import LoginAttempt, TwoFactor, audit, notify
 
 WINDOW = datetime.timedelta(minutes=15)
-MAX_PER_ACCOUNT = 5
-MAX_PER_ADDRESS = 20
+MAX_PER_ACCOUNT = 5              # one account, from one address
+MAX_PER_ADDRESS = 20             # one address, any accounts
+MAX_PER_ACCOUNT_ANYWHERE = 50    # one account, from any addresses
 _ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'
 
 
@@ -78,33 +79,66 @@ def is_on(user):
 
 
 # ----------------------------------------------------------------------------------------------------- the limits
+def _tunnel_address():
+    """The address of the Cloudflare tunnel's container (Docker's name "tunnel"), or None when it is not running."""
+    import socket
+    now = time.monotonic()
+    if now - _tunnel_cache[1] > 60:
+        try:
+            _tunnel_cache[:] = [socket.gethostbyname('tunnel'), now]
+        except OSError:
+            _tunnel_cache[:] = [None, now]
+    return _tunnel_cache[0]
+
+
+_tunnel_cache = [None, -1e9]
+
+
 def client_ip(request):
-    """The visitor's address: from Cloudflare (the tester link), else Caddy's X-Forwarded-For, else the connection."""
+    """The visitor's address. Caddy puts the address it was reached from first in X-Forwarded-For (it replaces what a
+    visitor sends there). For visitors of the tester link that is the tunnel's container, which passes the real
+    address in CF-Connecting-IP; that header is believed only then, since anyone reaching the server directly (on the
+    local network) could send it with any address."""
     m = request.META
-    return (m.get('HTTP_CF_CONNECTING_IP') or (m.get('HTTP_X_FORWARDED_FOR') or '').split(',')[0].strip()
-            or m.get('REMOTE_ADDR') or '')[:64]
+    peer = ((m.get('HTTP_X_FORWARDED_FOR') or '').split(',')[0].strip() or m.get('REMOTE_ADDR') or '')[:64]
+    cf = (m.get('HTTP_CF_CONNECTING_IP') or '').strip()[:64]
+    if cf and peer and peer == _tunnel_address():
+        return cf
+    return peer
 
 
 def _failures(**where):
     """Wrong tries within the window; for an account, only those after its last success (or unblock)."""
     q = LoginAttempt.objects.filter(at__gte=timezone.now() - WINDOW, **where)
     if 'username__iexact' in where:
-        last_ok = q.filter(ok=True).order_by('-at').values_list('at', flat=True).first()
+        last_ok = LoginAttempt.objects.filter(at__gte=timezone.now() - WINDOW, username__iexact=where['username__iexact'], ok=True) \
+            .order_by('-at').values_list('at', flat=True).first()
         if last_ok:
             q = q.filter(at__gt=last_ok)
     return q.filter(ok=False).exclude(reason='blocked')
 
 
+def _wait(fails, limit):
+    if fails.count() < limit:
+        return 0
+    start = fails.order_by('-at')[limit - 1].at                       # the try that reached the limit, counted back
+    return max(1, int(((start + WINDOW) - timezone.now()).total_seconds() // 60) + 1)
+
+
 def blocked_minutes(username, ip=''):
-    """Minutes until tries are allowed again (0: allowed now)."""
-    checks = [(_failures(username__iexact=username), MAX_PER_ACCOUNT)]
+    """Minutes until tries are allowed again (0: allowed now). Wrong passwords block that account from that address
+    (5), that address for every account (20), and the account from everywhere only after many (50: guessing from many
+    addresses), so someone elsewhere cannot lock a person out of their own account with a few wrong tries."""
+    checks = [(_failures(username__iexact=username), MAX_PER_ACCOUNT_ANYWHERE)]
     if ip:
-        checks.append((_failures(ip=ip), MAX_PER_ADDRESS))
-    for fails, limit in checks:
-        if fails.count() >= limit:
-            start = fails.order_by('at')[0].at
-            return max(1, int(((start + WINDOW) - timezone.now()).total_seconds() // 60) + 1)
-    return 0
+        checks += [(_failures(username__iexact=username, ip=ip), MAX_PER_ACCOUNT), (_failures(ip=ip), MAX_PER_ADDRESS)]
+    return max(_wait(f, n) for f, n in checks)
+
+
+def blocked_anywhere(username):
+    """For administrators: minutes an account is blocked from at least one address (0: nowhere)."""
+    ips = set(_failures(username__iexact=username).values_list('ip', flat=True))
+    return max([blocked_minutes(username, ip) for ip in ips] + [blocked_minutes(username)])
 
 
 def record(request, username, ok, reason='', user=None):
@@ -113,12 +147,13 @@ def record(request, username, ok, reason='', user=None):
 
 
 def _warn_if_now_blocked(username):
-    if _failures(username__iexact=username).count() == MAX_PER_ACCOUNT:
+    n = _failures(username__iexact=username).count()
+    if n in (MAX_PER_ACCOUNT, MAX_PER_ACCOUNT_ANYWHERE):
         known = User.objects.filter(username__iexact=username).exists()
+        what = (f'blocked from everywhere for 15 minutes after {n} wrong tries' if n == MAX_PER_ACCOUNT_ANYWHERE
+                else f'{n} wrong tries in 15 minutes (blocked from the address they came from)')
         for admin in User.objects.filter(is_staff=True, is_active=True):
-            notify(admin, None, 'login-blocked',
-                   f'Logins for “{username}”{"" if known else " (no such account)"} blocked for 15 minutes after '
-                   f'{MAX_PER_ACCOUNT} wrong tries. See Status.')
+            notify(admin, None, 'login-blocked', f'Logins for “{username}”{"" if known else " (no such account)"}: {what}. See Status.')
 
 
 # ------------------------------------------------------------------------------------------------------- the views
@@ -210,7 +245,7 @@ def logins_for_status(limit=50):
     names = set(LoginAttempt.objects.filter(at__gte=timezone.now() - WINDOW, ok=False).values_list('username', flat=True))
     return dict(
         failed_24h=LoginAttempt.objects.filter(at__gte=timezone.now() - datetime.timedelta(days=1), ok=False).exclude(reason='blocked').count(),
-        blocked=sorted(n for n in names if blocked_minutes(n)),
+        blocked=sorted(n for n in names if blocked_anywhere(n)),
         recent=[dict(at=a.at, username=a.username, ok=a.ok, reason=a.reason, ip=a.ip, browser=browser(a.user_agent))
                 for a in LoginAttempt.objects.all()[:limit]])
 
@@ -223,9 +258,10 @@ def unblock(request, username):
 
 def admin_login(request, extra_context=None):
     """The /admin site's login page: the notebook's own (limits and two-step codes), then back to /admin."""
+    from django.utils.http import url_has_allowed_host_and_scheme
     nxt = request.GET.get('next') or '/admin/'
-    if not nxt.startswith('/'):
-        nxt = '/admin/'
+    if not nxt.startswith('/') or not url_has_allowed_host_and_scheme(nxt, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+        nxt = '/admin/'                                          # never another site (//elsewhere.example)
     if request.user.is_authenticated and request.user.is_staff:
         return redirect(nxt)
     return redirect('/login?next=' + quote(nxt))

@@ -39,7 +39,7 @@ def login(username, password, code=None, ip='203.0.113.5'):
     data = {'username': username, 'password': password}
     if code:
         data['code'] = code
-    return APIClient().post('/api/auth/login/', data, format='json', HTTP_CF_CONNECTING_IP=ip)
+    return APIClient().post('/api/auth/login/', data, format='json', HTTP_X_FORWARDED_FOR=ip)      # as Caddy passes it
 
 
 # ------------------------------------------------------------------------------------------------------ logins
@@ -56,6 +56,25 @@ def test_five_wrong_passwords_block_the_account_then_an_administrator_unblocks(a
     client_for(ana).post(f'/api/accounts/{bruno.id}/unblock/', {}, format='json')
     assert login('bruno', 'a-long-password-2').status_code == 200
     assert LoginAttempt.objects.filter(username='bruno', ok=True, reason='').count() == 1
+
+
+def test_someone_elsewhere_cannot_lock_a_person_out(ana):
+    for _ in range(6):
+        login('ana', 'wrong', ip='198.51.100.66')
+    assert login('ana', 'a-long-password-1', ip='198.51.100.66').status_code == 429     # the guesser is blocked
+    assert login('ana', 'a-long-password-1', ip='203.0.113.5').status_code == 200       # Ana, elsewhere, is not
+    for i in range(50):
+        login('ana', 'wrong', ip=f'192.0.2.{i}')                                         # guessing from many addresses
+    assert login('ana', 'a-long-password-1', ip='203.0.113.77').status_code == 429
+
+
+def test_the_cloudflare_address_is_believed_only_from_the_tunnel(ana, monkeypatch):
+    from notebook import security
+    from notebook.models import LoginAttempt
+    monkeypatch.setattr(security, '_tunnel_address', lambda: '172.18.0.9')
+    APIClient().post('/api/auth/login/', {'username': 'x', 'password': 'y'}, format='json', HTTP_X_FORWARDED_FOR='192.168.1.50', HTTP_CF_CONNECTING_IP='1.2.3.4')
+    APIClient().post('/api/auth/login/', {'username': 'x', 'password': 'y'}, format='json', HTTP_X_FORWARDED_FOR='172.18.0.9', HTTP_CF_CONNECTING_IP='1.2.3.4')
+    assert list(LoginAttempt.objects.order_by('at').values_list('ip', flat=True)) == ['192.168.1.50', '1.2.3.4']
 
 
 def test_many_wrong_tries_from_one_address_are_blocked_too(ana):

@@ -7,8 +7,8 @@ WRITE_ROLES = (Membership.OWNER, Membership.MEMBER)
 
 
 def visible_projects(user):
-    if user.is_staff:
-        return Project.objects.all()
+    """The projects whose contents one may read: those one is a member of. Lab administrators too: they manage
+    accounts and the server, not other people's research (they see the projects' names on the Accounts page)."""
     return Project.objects.filter(memberships__user=user)
 
 

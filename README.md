@@ -335,6 +335,37 @@ is written to `tester-link.txt` in the project folder. After `tunnel-stop.ps1` i
 **Backups**: `deploy/backup.sh` every night from cron (database + uploaded files, 14 days kept), then copy `backups/`
 off the server. Uploaded files can instead go to S3-compatible storage (`S3_*` in `.env`).
 
+## Security
+
+What protects the notebook (reviewed in November 2026; `backend/notebook/tests/test_security_fixes.py` fails if one
+of the fixed openings comes back):
+
+- **Who sees what**: everything belongs to a project; only its members read it (viewers), write in it (members) or
+  manage it (owners). Lab administrators manage accounts and the server: they see the projects' names (to add people)
+  but not their contents unless they are members. Nothing of another project shows through links, calibrations,
+  "repeat of", search, the calendar or similar spectra.
+- **Logins**: every try recorded (Status). Wrong passwords block that account from that address after 5, an address
+  after 20 for any account, an account from everywhere after 50 (15 minutes; administrators are told and can
+  unblock). Two-step login with an authenticator app. The address of a tester-link visitor comes from Cloudflare, and
+  that header is believed only from the tunnel's container. The /admin site logs in through the same page.
+- **Superusers** (made with `createsuperuser`) are changed only by superusers: a lab administrator cannot reset their
+  password or two-step login. The /admin site shows the notebook's records read-only (every change goes through the
+  notebook, with its versions and history).
+- **Access keys** (desktop programs): stored as SHA-256 only, a year each, revoked by their owner, and stopped when an
+  administrator resets the owner's password or two-step login. The programs send the key only to the notebook they
+  were set up with: an `lcviewer://` / `xpectra://` link naming another server is refused (`notebook_client.py`), and
+  they accept only https:// addresses (http:// for this PC).
+- **Files**: kept as uploaded, never run. A file opens in the browser only when its first bytes show a picture or a
+  PDF (not what the uploader's browser called it); anything else downloads; every file is sent with a
+  Content-Security-Policy that forbids scripts (an SVG shows as a picture, its scripts do not run).
+- **The pages**: a Content-Security-Policy (`deploy/Caddyfile`) allows scripts from the notebook itself only and
+  connections to it and PubChem; pages cannot be shown inside another site (clickjacking). The browser tests run the
+  built app with the same policy and fail if it blocks anything. HTTPS everywhere, secure cookies, CSRF protection,
+  HSTS, no server details in errors (DEBUG off).
+- **Share links**: read-only, one entry, 1–90 days, stoppable; only their SHA-256 is stored.
+- **Server**: only Caddy's ports 80/443 are published; the database is reachable only by the backend; the backend
+  runs as an unprivileged user; uploaded zips cannot write outside their folder or unpack beyond 8 GB.
+
 ## Next steps
 
 1. Chemical inventory (bottles, locations, linked to the stoichiometry).

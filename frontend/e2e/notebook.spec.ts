@@ -22,6 +22,16 @@ test.describe.configure({ mode: 'serial' })
 const SEEN = () => localStorage.setItem('nb-whats-new-seen', '999')
 test.beforeEach(async ({ context }, info) => { if (!info.title.includes("what's new")) await context.addInitScript(SEEN) })
 
+// the server's Content-Security-Policy (deploy/Caddyfile, applied by vite preview too) must not block anything the app does
+const blocked: string[] = []
+test.beforeEach(async ({ context }) => {
+  blocked.length = 0
+  const watch = (p: Page) => p.on('console', m => { if (/Content Security Policy|Refused to (load|execute|connect|frame|apply)/i.test(m.text())) blocked.push(m.text()) })
+  context.pages().forEach(watch)
+  context.on('page', watch)
+})
+test.afterEach(() => { expect(blocked, 'blocked by the Content-Security-Policy').toEqual([]) })
+
 test('a day in the notebook: entry, text, sample, data, signature, search', async ({ page }) => {
   await login(page, 'ana')
 

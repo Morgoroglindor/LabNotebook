@@ -18,14 +18,14 @@ import time
 
 from django.core.files.storage import default_storage
 from django.db.models import F, Sum
-from django.http import FileResponse, Http404
+from django.http import Http404
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
-from rest_framework.throttling import AnonRateThrottle
+from rest_framework.throttling import UserRateThrottle
 
 from .models import (Attachment, ClientError, Dataset, Experiment, IntegrityCheck, ShareLink, UsageCount, audit)
 from .permissions import can_write, visible_projects
@@ -37,12 +37,13 @@ def _admin(request):
 
 
 # ----------------------------------------------------------------------------------------------- browser errors
-class ErrorThrottle(AnonRateThrottle):
-    rate = '60/hour'
+class ErrorThrottle(UserRateThrottle):
+    rate = '120/hour'
+
+MAX_OPEN_ERRORS = 300                      # more distinct open errors are not stored (a flood, not bugs)
 
 
 @api_view(['GET', 'POST'])
-@permission_classes([AllowAny])
 @throttle_classes([ErrorThrottle])
 def errors(request):
     if request.method == 'GET':
@@ -60,12 +61,14 @@ def errors(request):
     where = next((line.strip() for line in stack.splitlines()[1:] if line.strip()), '')
     where = re.sub(r'\?t=\d+|:\d+:\d+\)?$', '', where)                     # the same bug, whichever build or line
     key = hashlib.sha256(f'{message}|{where}'.encode()).hexdigest()
-    name = request.user.username if request.user.is_authenticated else '(not logged in)'
+    name = request.user.username
     e = ClientError.objects.filter(key=key).first()
+    if e is None and ClientError.objects.filter(fixed_at__isnull=True).count() >= MAX_OPEN_ERRORS:
+        return Response(status=status.HTTP_204_NO_CONTENT)
     if e is None:
         ClientError.objects.create(key=key, message=message, stack=stack, page=str(d.get('page') or '')[:300],
                                    user_agent=request.META.get('HTTP_USER_AGENT', '')[:300], users=[name],
-                                   user=request.user if request.user.is_authenticated else None)
+                                   user=request.user)
     else:
         e.count = F('count') + 1
         e.page = str(d.get('page') or e.page)[:300]
@@ -91,7 +94,12 @@ def _browser(ua):
 
 
 # ------------------------------------------------------------------------------------------------------ usage
-FEATURE = re.compile(r'^[a-z0-9][a-z0-9 :_.-]{0,59}$')
+# what the page counts (telemetry.ts): its pages, and these tools; anything else is ignored
+PAGES = {'projects', 'project summary', 'project', 'final procedure', 'entry', 'label', 'sample', 'labels sheet', 'compare',
+         'search', 'calendar', 'calibration', 'status', 'your account', 'accounts', 'feedback', "what's new"}
+TOOLS = {'checklist', 'solution', 'cite', 'timer insert', 'timer start', 'scan', 'similar spectra', 'screening run',
+         'photo mark-up', 'characterisation copy', 'labels print (sheet)', 'label print', 'outcome', 'share link'}
+KNOWN = TOOLS | {f'page: {p}' for p in PAGES}
 
 
 @api_view(['GET', 'POST'])
@@ -105,7 +113,7 @@ def usage(request):
                 n = max(0, min(500, int(n)))
             except (TypeError, ValueError):
                 continue
-            if not n or not FEATURE.match(str(feature)):
+            if not n or feature not in KNOWN:
                 continue
             row, _ = UsageCount.objects.get_or_create(day=today, feature=feature, user=request.user)
             UsageCount.objects.filter(pk=row.pk).update(n=F('n') + n)
@@ -286,7 +294,7 @@ def shared_file(request, token, attachment):
     a = Attachment.objects.filter(pk=attachment, experiment=s.experiment).first()
     if a is None:
         raise Http404()
-    r = FileResponse(a.file.open('rb'), content_type=a.content_type or 'application/octet-stream', filename=a.original_name)
-    r['X-Content-Type-Options'] = 'nosniff'
+    from .files import serve
+    r = serve(a.file, a.original_name, svg_inline=True)            # pictures shown; anything else downloads, never runs
     r['Cache-Control'] = 'private, max-age=3600'
     return r

@@ -24,6 +24,13 @@
 		root * /srv
 		try_files {path} /index.html
 		file_server
+		# The app's pages: shown in a frame by this site only (Kekulex), never inside another site's page
+		# (clickjacking); scripts only from this site (no inline or injected ones); connections to this site and to
+		# PubChem (Kekulex's name lookup). 'unsafe-eval' is for Plotly's fast plots, 'wasm-unsafe-eval' for RDKit.
+		header {
+			X-Frame-Options SAMEORIGIN
+			Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://pubchem.ncbi.nlm.nih.gov; worker-src 'self' blob:; media-src 'self' blob: mediastream:; frame-src 'self'; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"
+		}
 	}
 
 	header {

@@ -1,43 +1,17 @@
-"""The admin site (/admin/) is where a lab administrator creates accounts and fixes things by hand."""
+"""The admin site (/admin/): for looking at the records and managing user accounts (Django's own Users page).
+
+The notebook's records are shown read-only here: a change made on this site would bypass the versions and the
+history that every change in the notebook gets (and could alter a signed entry). Changes are made in the notebook
+itself; accounts on its Accounts page.
+"""
 from django.contrib import admin
 
 from .models import Addendum, Attachment, AuditEvent, Dataset, Experiment, ExperimentVersion, Membership, Project, Sample
 
 
-class MembershipInline(admin.TabularInline):
-    model = Membership
-    extra = 1
-
-
-@admin.register(Project)
-class ProjectAdmin(admin.ModelAdmin):
-    list_display = ['code', 'name', 'archived', 'created_at']
-    search_fields = ['code', 'name']
-    inlines = [MembershipInline]
-
-    def save_model(self, request, obj, form, change):
-        if not change:
-            obj.created_by = request.user
-        super().save_model(request, obj, form, change)
-
-    def get_exclude(self, request, obj=None):
-        return ['created_by']
-
-
-@admin.register(Experiment)
-class ExperimentAdmin(admin.ModelAdmin):
-    list_display = ['code', 'title', 'status', 'version', 'created_by', 'updated_at']
-    list_filter = ['project', 'status']
-    search_fields = ['title', 'smiles']
-    readonly_fields = ['version', 'created_by', 'created_at', 'updated_at']
-
-
-@admin.register(ExperimentVersion)
-class ExperimentVersionAdmin(admin.ModelAdmin):
-    list_display = ['experiment', 'version', 'saved_by', 'saved_at']
-    readonly_fields = [f.name for f in ExperimentVersion._meta.fields]
-
-    def has_add_permission(self, request):
+class ReadOnly:
+    """Shown, nothing else: no adding, changing or deleting by hand."""
+    def has_add_permission(self, request, obj=None):
         return False
 
     def has_change_permission(self, request, obj=None):
@@ -47,31 +21,46 @@ class ExperimentVersionAdmin(admin.ModelAdmin):
         return False
 
 
+class ReadOnlyAdmin(ReadOnly, admin.ModelAdmin):
+    pass
+
+
+class MembershipInline(ReadOnly, admin.TabularInline):
+    model = Membership
+    extra = 0
+
+
+@admin.register(Project)
+class ProjectAdmin(ReadOnlyAdmin):
+    list_display = ['code', 'name', 'archived', 'created_at']
+    search_fields = ['code', 'name']
+    inlines = [MembershipInline]
+
+
+@admin.register(Experiment)
+class ExperimentAdmin(ReadOnlyAdmin):
+    list_display = ['code', 'title', 'status', 'version', 'created_by', 'updated_at', 'signed_at']
+    list_filter = ['project', 'status']
+    search_fields = ['title', 'smiles']
+
+
+@admin.register(ExperimentVersion)
+class ExperimentVersionAdmin(ReadOnlyAdmin):
+    list_display = ['experiment', 'version', 'saved_by', 'saved_at']
+
+
 @admin.register(Sample)
-class SampleAdmin(admin.ModelAdmin):
+class SampleAdmin(ReadOnlyAdmin):
     list_display = ['code', 'name', 'project', 'experiment', 'created_at']
     list_filter = ['project']
     search_fields = ['name', 'smiles', 'inchikey']
 
 
 @admin.register(Dataset)
-class DatasetAdmin(admin.ModelAdmin):
+class DatasetAdmin(ReadOnlyAdmin):
     list_display = ['original_name', 'sample', 'technique', 'status', 'uploaded_by', 'uploaded_at']
     list_filter = ['technique', 'status']
     search_fields = ['original_name', 'sha256']
-    readonly_fields = ['sha256', 'size', 'reader', 'uploaded_by', 'uploaded_at']
-
-
-class ReadOnlyAdmin(admin.ModelAdmin):
-    """Records that are never changed or deleted by hand: shown, nothing else."""
-    def has_add_permission(self, request):
-        return False
-
-    def has_change_permission(self, request, obj=None):
-        return False
-
-    def has_delete_permission(self, request, obj=None):
-        return False
 
 
 @admin.register(AuditEvent)

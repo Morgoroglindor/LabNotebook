@@ -13,11 +13,12 @@ The SHA-256 of the zip itself is kept with the entry and shown on the page: anyo
 import base64
 import hashlib
 import html
-import io
 import json
+import re
+import tempfile
 import zipfile
 
-from django.core.files.base import ContentFile
+from django.core.files import File
 from django.utils import timezone
 
 from .models import AuditEvent, Dataset
@@ -89,25 +90,38 @@ def _html(n, files):
     return kids
 
 
+def _safe(name):
+    """A file name inside the archive that cannot point elsewhere when it is unpacked (Windows also reads backslashes and colons)."""
+    return re.sub(r'[\\/:*?"<>|\x00-\x1f]', '_', name).strip(' .') or 'file'
+
+
 def build(exp, scheme_png=None):
     """Make the archive of a (just signed) entry, store it, return its SHA-256."""
-    buf, manifest, files = io.BytesIO(), [], {}
-    z = zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED)
+    # written to a temporary file, the stored files copied in pieces: a signed entry with large data files does not
+    # have to fit in the server's memory
+    buf, manifest, files = tempfile.TemporaryFile(), [], {}
+    z = zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED, allowZip64=True)
 
     def put(name, data):
         z.writestr(name, data)
         manifest.append(f'{hashlib.sha256(data).hexdigest()}  {name}')
 
+    def put_file(name, field):
+        h = hashlib.sha256()
+        with field.open('rb') as src, z.open(name, 'w', force_zip64=True) as dst:
+            for chunk in iter(lambda: src.read(1 << 20), b''):
+                h.update(chunk)
+                dst.write(chunk)
+        manifest.append(f'{h.hexdigest()}  {name}')
+
     for a in exp.attachments.all():
-        name = f'files/attachments/{a.pk}-{a.original_name}'
-        with a.file.open('rb') as f:
-            put(name, f.read())
+        name = f'files/attachments/{a.pk}-{_safe(a.original_name)}'
+        put_file(name, a.file)
         files[('attachment', a.pk)] = name
     datasets = Dataset.objects.filter(sample__experiment=exp).select_related('sample__project', 'sample__experiment__project')
     for d in datasets:
-        name = f'files/data/{d.sample.code}/{d.pk}-{d.original_name}'
-        with d.file.open('rb') as f:
-            put(name, f.read())
+        name = f'files/data/{d.sample.code}/{d.pk}-{_safe(d.original_name)}'
+        put_file(name, d.file)
         files[('dataset', d.pk)] = name
     if scheme_png and scheme_png.startswith('data:image/png;base64,'):
         put('scheme.png', base64.b64decode(scheme_png.split(',', 1)[1]))
@@ -143,9 +157,14 @@ img{{max-width:100%}} table{{border-collapse:collapse}} td,th{{border:1px solid 
     z.writestr('MANIFEST.txt', f'Archive of {exp.code} "{exp.title}", signed by {record["signed_by"]} on {record["signed_at"]}\n'
                                f'SHA-256 of each file:\n' + '\n'.join(manifest) + '\n')
     z.close()
-    data = buf.getvalue()
-    digest = hashlib.sha256(data).hexdigest()
-    exp.archive.save(f'{exp.project.code}/{exp.code}-v{exp.version}.zip', ContentFile(data), save=False)
+    buf.seek(0)
+    h = hashlib.sha256()
+    for chunk in iter(lambda: buf.read(1 << 20), b''):
+        h.update(chunk)
+    digest = h.hexdigest()
+    buf.seek(0)
+    exp.archive.save(f'{exp.project.code}/{exp.code}-v{exp.version}.zip', File(buf), save=False)
+    buf.close()
     exp.archive_sha256 = digest
     exp.save(update_fields=['archive', 'archive_sha256'])
     return digest

@@ -16,7 +16,9 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from . import security
-from .models import Membership, Project, TwoFactor, audit
+from django.utils import timezone
+
+from .models import ApiKey, Membership, Project, TwoFactor, audit
 
 USERNAME = re.compile(r'^[\w.@+-]{2,150}$')
 _ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'            # no 0/o, 1/l/i: easy to read out or type from a note
@@ -34,11 +36,28 @@ def _require_admin(request):
         raise PermissionDenied('Manage accounts on the notebook page, logged in.')
 
 
+def _target(request, pk):
+    """The account an administrator changes. A superuser (full rights, the Django admin site) is changed only by a
+    superuser, so a lab administrator cannot take it over by resetting its password or two-step login."""
+    u = User.objects.filter(pk=pk).first()
+    if u is None:
+        raise ValidationError({'detail': 'No such account.'})
+    if u.is_superuser and not request.user.is_superuser:
+        raise PermissionDenied("Only a superuser changes a superuser's account.")
+    return u
+
+
+def _revoke_keys(u, why):
+    """After an administrator resets someone's login, their access keys stop too (they may be why it was reset)."""
+    n = ApiKey.objects.filter(user=u, revoked_at__isnull=True).update(revoked_at=timezone.now())
+    return {'keys_revoked': n} if n else {}
+
+
 def account(u):
     return dict(id=u.id, username=u.username, first_name=u.first_name, last_name=u.last_name, email=u.email,
-                name=u.get_full_name() or u.username, is_staff=u.is_staff, is_active=u.is_active,
+                name=u.get_full_name() or u.username, is_staff=u.is_staff, is_active=u.is_active, is_superuser=u.is_superuser,
                 last_login=u.last_login, date_joined=u.date_joined, two_factor=security.is_on(u),
-                blocked=security.blocked_minutes(u.username),
+                blocked=security.blocked_anywhere(u.username),
                 projects=[dict(id=m.project_id, code=m.project.code, role=m.role)
                           for m in u.memberships.select_related('project').order_by('project__code')])
 
@@ -84,9 +103,7 @@ class AccountViewSet(viewsets.ViewSet):
 
     def partial_update(self, request, pk=None):
         _require_admin(request)
-        u = User.objects.filter(pk=pk).first()
-        if u is None:
-            raise ValidationError({'detail': 'No such account.'})
+        u = _target(request, pk)
         d, changes = request.data, {}
         if u == request.user and (d.get('is_active') is False or d.get('is_staff') is False):
             raise ValidationError({'detail': 'You cannot deactivate your own account or remove your own administrator rights.'})
@@ -108,24 +125,20 @@ class AccountViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['post'])
     def reset_password(self, request, pk=None):
         _require_admin(request)
-        u = User.objects.filter(pk=pk).first()
-        if u is None:
-            raise ValidationError({'detail': 'No such account.'})
+        u = _target(request, pk)
         password = first_password()
         u.set_password(password)
         u.save()
-        audit(request.user, 'password reset', username=u.username)
+        audit(request.user, 'password reset', username=u.username, **_revoke_keys(u, 'password reset'))
         return Response({**account(u), 'password': password})
 
     @action(detail=True, methods=['post'])
     def reset_two_factor(self, request, pk=None):
         """Turns off someone's two-step login (a lost phone, no recovery codes left): they log in with the password."""
         _require_admin(request)
-        u = User.objects.filter(pk=pk).first()
-        if u is None:
-            raise ValidationError({'detail': 'No such account.'})
+        u = _target(request, pk)
         TwoFactor.objects.filter(user=u).delete()
-        audit(request.user, 'two-step login reset', username=u.username)
+        audit(request.user, 'two-step login reset', username=u.username, **_revoke_keys(u, 'two-step reset'))
         return Response(account(u))
 
     @action(detail=True, methods=['post'])

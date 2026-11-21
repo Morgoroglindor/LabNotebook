@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
@@ -17,14 +18,20 @@ const wasmType = {
   },
 }
 
-export default defineConfig({
+// The built app (vite preview, used by the browser tests) gets the same browser rules Caddy gives it on the server,
+// read from deploy/Caddyfile, so the tests fail if the rules would break a page. (Only for preview: the Docker build
+// has no deploy/ folder.)
+function serverRules() {
+  const caddy = readFileSync(new URL('../deploy/Caddyfile', import.meta.url), 'utf-8')
+  const csp = /Content-Security-Policy "([^"]+)"/.exec(caddy)?.[1]
+  if (!csp) throw new Error('No Content-Security-Policy in deploy/Caddyfile')
+  return { 'Content-Security-Policy': csp, 'X-Frame-Options': 'SAMEORIGIN' }
+}
+
+const proxy = { '/api': backend, '/admin': backend, '/static/admin': backend }
+
+export default defineConfig(({ isPreview }) => ({
   plugins: [react(), wasmType],
-  server: {
-    port: 5173,
-    proxy: {
-      '/api': backend,
-      '/admin': backend,
-      '/static/admin': backend,
-    },
-  },
-})
+  server: { port: 5173, proxy },
+  preview: { proxy, headers: isPreview ? serverRules() : {} },
+}))

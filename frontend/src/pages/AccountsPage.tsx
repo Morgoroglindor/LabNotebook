@@ -6,7 +6,7 @@ import { useAuth } from '../auth'
 
 interface Account {
   id: number; username: string; first_name: string; last_name: string; email: string; name: string
-  is_staff: boolean; is_active: boolean; last_login: string | null; date_joined: string; two_factor: boolean; blocked: number
+  is_staff: boolean; is_active: boolean; is_superuser: boolean; last_login: string | null; date_joined: string; two_factor: boolean; blocked: number
   projects: { id: number; code: string; role: string }[]
 }
 const blank = { username: '', first_name: '', last_name: '', email: '', is_staff: false, project: '', role: 'member', demo: true }
@@ -22,9 +22,10 @@ export default function AccountsPage() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const { user } = useAuth()
+  const meSuper = !!accounts?.find(a => a.id === user?.id)?.is_superuser
   useTitle('Accounts')
   const load = () => api.get<Account[]>('accounts/').then(setAccounts).catch(e => setError(e.message))
-  useEffect(() => { load(); api.get<Project[]>('projects/').then(setProjects) }, [])
+  useEffect(() => { load(); api.get<Project[]>('projects/?all=1').then(setProjects) }, [])
 
   const set = (k: keyof typeof blank, v: string | boolean) => setForm({ ...form, [k]: v })
   async function create(e: FormEvent) {
@@ -35,8 +36,9 @@ export default function AccountsPage() {
     } catch (err) { setError((err as Error).message) } finally { setBusy(false) }
   }
   async function reset(a: Account) {
-    if (!confirm(`Give ${a.name} a new first password? The old one stops working at once.`)) return
-    const r = await api.post<Account & { password: string }>(`accounts/${a.id}/reset_password/`, {})
+    if (!confirm(`Give ${a.name} a new first password? The old one stops working at once, and so do their access keys.`)) return
+    let r: Account & { password: string }
+    try { r = await api.post<Account & { password: string }>(`accounts/${a.id}/reset_password/`, {}) } catch (err) { alert((err as Error).message); return }
     setHandOver({ account: r, password: r.password, reset: true }); setCopied(false); scrollTo({ top: 0, behavior: 'smooth' })
   }
   async function change(a: Account, body: Partial<Account>, ask?: string) {
@@ -85,7 +87,8 @@ export default function AccountsPage() {
         <thead><tr><th>Name</th><th>User name</th><th>Projects</th><th>Last login</th><th /></tr></thead>
         <tbody>{(accounts || []).map(a => (
           <tr key={a.id} className={a.is_active ? '' : 'muted'}>
-            <td><b>{a.name}</b>{a.is_staff && <span className="chip accent" style={{ marginLeft: '.4rem' }}>admin</span>}
+            <td><b>{a.name}</b>{a.is_superuser ? <span className="chip accent" style={{ marginLeft: '.4rem' }} title="Full rights, including the Django admin site: only another superuser can change this account">superuser</span>
+              : a.is_staff && <span className="chip accent" style={{ marginLeft: '.4rem' }}>admin</span>}
               {!a.is_active && <span className="chip" style={{ marginLeft: '.4rem' }}>deactivated</span>}
               {a.two_factor && <span className="chip" style={{ marginLeft: '.4rem' }} title="Logs in with a code from an authenticator app too">🔐 two-step</span>}
               {a.blocked > 0 && <span className="chip bad" style={{ marginLeft: '.4rem' }} title="Too many wrong passwords">blocked {a.blocked} min</span>}
@@ -93,7 +96,7 @@ export default function AccountsPage() {
             <td className="mono">{a.username}</td>
             <td className="small">{a.projects.map(p => `${p.code} (${p.role})`).join(', ') || <span className="muted">none</span>}</td>
             <td className="muted small">{a.last_login ? formatDate(a.last_login) : 'never'}</td>
-            <td className="actions">
+            <td className="actions">{a.is_superuser && !meSuper && a.id !== user?.id ? <span className="muted small">changed by a superuser only</span> : <>
               {a.is_active && <button className="small ghost" onClick={() => reset(a)}>New password</button>}
               {a.blocked > 0 && <button className="small" onClick={() => api.post(`accounts/${a.id}/unblock/`, {}).then(load)}>Unblock</button>}
               {a.two_factor && <button className="small ghost" onClick={async () => {
@@ -104,6 +107,7 @@ export default function AccountsPage() {
                 : <button className="small ghost" onClick={() => change(a, { is_active: true })}>Reactivate</button>}
               {a.is_active && a.id !== user?.id && <button className="small ghost" onClick={() => change(a, { is_staff: !a.is_staff }, a.is_staff ? `Remove ${a.name}'s administrator rights?` : `Make ${a.name} a lab administrator?`)}>
                 {a.is_staff ? 'Remove admin' : 'Make admin'}</button>}
+            </>}
             </td>
           </tr>
         ))}</tbody>

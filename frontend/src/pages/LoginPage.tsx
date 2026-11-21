@@ -8,7 +8,7 @@ export default function LoginPage() {
   const navigate = useNavigate()
   const loc = useLocation()
   const next = new URLSearchParams(loc.search).get('next')                 // from the /admin site's login
-  const from = (loc.state as { from?: string } | null)?.from || (next?.startsWith('/') ? next : '/')
+  const from = (loc.state as { from?: string } | null)?.from || (next && /^\/(?![/\\])/.test(next) ? next : '/')   // a page of this site only
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [code, setCode] = useState('')

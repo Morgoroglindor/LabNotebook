@@ -10,7 +10,6 @@ from django.contrib.auth import get_user_model, logout
 from django.core.files import File
 from django.db import transaction
 from django.db.models import Count, Q
-from django.http import FileResponse
 from django.middleware.csrf import get_token
 from django.utils import timezone
 from rest_framework import mixins, status, viewsets
@@ -19,7 +18,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from . import archive as entry_archive, derived, instruments, reading, views_more
+from . import archive as entry_archive, derived, files, instruments, reading, views_more
 from .textutil import plain_text, update_links
 from .instruments import lc, spectra
 from .models import (Addendum, Attachment, AuditEvent, Dataset, Experiment, ExperimentVersion, Membership, Project,
@@ -104,6 +103,9 @@ class ProjectViewSet(viewsets.ModelViewSet):
     permission_classes = [ProjectRole]
 
     def get_queryset(self):
+        if self.action == 'list' and self.request.query_params.get('all') and self.request.user.is_staff:
+            # every project's name and code, for administrators adding people to projects (Accounts page)
+            return Project.objects.all().annotate(experiment_count=Count('experiments', distinct=True), sample_count=Count('samples', distinct=True))
         return visible_projects(self.request.user).annotate(
             experiment_count=Count('experiments', distinct=True), sample_count=Count('samples', distinct=True))
 
@@ -583,7 +585,7 @@ class DatasetViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.Up
     @action(detail=True)
     def download(self, request, pk=None):
         ds = self.get_object()
-        return FileResponse(ds.file.open('rb'), as_attachment=True, filename=ds.original_name)
+        return files.serve(ds.file, ds.original_name, inline_wanted=False)
 
 
 # ------------------------------------------------------------------------------------------------------ attachments
@@ -626,9 +628,8 @@ class AttachmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
     @action(detail=True)
     def download(self, request, pk=None):
         a = self.get_object()
-        inline = a.is_image and request.query_params.get('download') is None
-        r = FileResponse(a.file.open('rb'), as_attachment=not inline, filename=a.original_name,
-                         content_type=a.content_type or None)
+        # shown in the page only if it really is a picture (or PDF); never as a page of its own that could run scripts
+        r = files.serve(a.file, a.original_name, inline_wanted=request.query_params.get('download') is None, svg_inline=True)
         r['Cache-Control'] = 'private, max-age=86400'               # the file behind an id never changes
         return r
 

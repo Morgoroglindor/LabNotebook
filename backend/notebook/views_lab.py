@@ -41,7 +41,7 @@ from .textutil import find_codes, resolve
 class KeySerializer(serializers.ModelSerializer):
     class Meta:
         model = ApiKey
-        fields = ['id', 'name', 'prefix', 'created_at', 'last_used_at', 'revoked_at']
+        fields = ['id', 'name', 'prefix', 'created_at', 'last_used_at', 'revoked_at', 'expires_at']
         read_only_fields = fields
 
 
@@ -91,6 +91,8 @@ def upload(request):
     sample = samples[0]
     if sample.project not in projects:
         raise ValidationError({'code': 'Not a sample of one of your projects.'})
+    if not can_write(request.user, sample.project):
+        raise PermissionDenied(f'You can read {sample.project.code} but not add files to it.')
     ds = store_upload(request, sample, up, request.data.get('hint', 'auto'), via=request.data.get('program', ''))
     from .serializers import DatasetListSerializer
     return Response({**DatasetListSerializer(ds).data, 'url': f'/s/{sample.id}?d={ds.id}'}, status=status.HTTP_201_CREATED)
@@ -106,7 +108,11 @@ def _ref(e):
 def week(request):
     me = request.user
     mine = Experiment.objects.filter(created_by=me).select_related('project')
-    old = timezone.now() - datetime.timedelta(days=int(request.query_params.get('days', 7)))
+    try:
+        days = max(1, min(365, int(request.query_params.get('days', 7))))
+    except ValueError:
+        raise ValidationError({'days': 'A number of days.'})
+    old = timezone.now() - datetime.timedelta(days=days)
     witness = []
     for n in Notification.objects.filter(user=me, kind='witness').select_related('experiment__project').order_by('-created_at'):
         e = n.experiment
@@ -122,7 +128,7 @@ def week(request):
                   for c in open_comments[:20]],
         failed=[dict(id=d.id, name=d.original_name, sample=d.sample_id, sample_code=d.sample.code, error=d.error[:200])
                 for d in Dataset.objects.filter(uploaded_by=me, status=Dataset.FAILED).select_related('sample__project', 'sample__experiment__project')[:10]],
-        days=int(request.query_params.get('days', 7)),
+        days=days,
     ))
 
 
@@ -230,6 +236,16 @@ class CalibrationSerializer(serializers.ModelSerializer):
                   'created_by', 'created_at']
         read_only_fields = ['created_by', 'created_at']
 
+    def validate(self, d):
+        """Standards and unknowns are files of the calibration's own project (a calibration cannot read others)."""
+        project = d.get('project') or getattr(self.instance, 'project', None)
+        ids = [x.get('dataset') for x in (d.get('standards') or []) + (d.get('unknowns') or []) if isinstance(x, dict)]
+        if project is not None and ids:
+            found = set(Dataset.objects.filter(pk__in=ids, sample__project=project).values_list('pk', flat=True))
+            if any(i not in found for i in ids):
+                raise serializers.ValidationError({'standards': 'Use files of this project only.'})
+        return d
+
 
 def measure(cal, ds):
     """The value a calibration reads from a file: the area (mAU·s) of the peak at rt ± tol at nm, or the absorbance
@@ -254,7 +270,8 @@ def measure(cal, ds):
 
 
 def evaluate(cal):
-    datasets = {d.id: d for d in Dataset.objects.filter(pk__in=[s.get('dataset') for s in cal.standards + cal.unknowns])
+    datasets = {d.id: d for d in Dataset.objects.filter(pk__in=[s.get('dataset') for s in cal.standards + cal.unknowns],
+                                                        sample__project=cal.project_id)              # its own project's files only
                 .select_related('sample__project', 'sample__experiment__project')}
     pts, rows = [], []
     for s in cal.standards:

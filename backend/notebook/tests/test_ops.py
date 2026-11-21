@@ -37,13 +37,15 @@ def demo(ana):
 
 
 def test_browser_errors_are_counted_once_and_listed_for_administrators(ana):
-    anon = APIClient()
+    bruno = User.objects.create_user('bruno', password='a-long-password-2')
+    assert APIClient().post('/api/errors/', {'message': 'x'}, format='json').status_code == 403     # logged-in people only
+    anon = client_for(bruno)
     err = {'message': "TypeError: x is undefined", 'stack': 'TypeError: x is undefined\n    at f (http://h/assets/index-abc.js:1:200)', 'page': '/e/3'}
     assert anon.post('/api/errors/', err, format='json').status_code == 204
     assert client_for(ana).post('/api/errors/', {**err, 'stack': err['stack'].replace(':1:200', ':1:999')}, format='json').status_code == 204
     assert ClientError.objects.count() == 1
     e = client_for(ana).get('/api/errors/').data[0]
-    assert e['count'] == 2 and e['users'] == ['(not logged in)', 'ana'] and e['page'] == '/e/3'
+    assert e['count'] == 2 and e['users'] == ['bruno', 'ana'] and e['page'] == '/e/3'
     assert anon.get('/api/errors/').status_code == 403
     client_for(ana).post(f'/api/errors/{e["id"]}/fixed/')
     assert client_for(ana).get('/api/errors/').data == []
@@ -53,7 +55,7 @@ def test_browser_errors_are_counted_once_and_listed_for_administrators(ana):
 
 def test_usage_counts_features_not_content(ana):
     bruno = User.objects.create_user('bruno', password='a-long-password-2')
-    client_for(ana).post('/api/usage/', {'counts': {'page: entry': 3, 'timer start': 1, 'BAD<script>': 5, 'cite': 'x'}}, format='json')
+    client_for(ana).post('/api/usage/', {'counts': {'page: entry': 3, 'timer start': 1, 'BAD<script>': 5, 'cite': 'x', 'made up': 9}}, format='json')
     client_for(bruno).post('/api/usage/', {'counts': {'page: entry': 2}}, format='json')
     client_for(ana).post('/api/usage/', {'counts': {'page: entry': 1}}, format='json')
     r = client_for(ana).get('/api/usage/?days=7').data

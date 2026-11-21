@@ -4,7 +4,7 @@ import { useAuth } from '../auth'
 import { api, formatDate } from '../api'
 import { useTitle } from '../identity'
 
-interface Key { id: number; name: string; prefix: string; created_at: string; last_used_at: string | null; revoked_at: string | null }
+interface Key { id: number; name: string; prefix: string; created_at: string; last_used_at: string | null; revoked_at: string | null; expires_at: string | null }
 
 /** Personal access keys: how LC viewer, Xpectra and Kekulex send files to the notebook in your name. */
 export default function KeysPage() {
@@ -28,7 +28,7 @@ export default function KeysPage() {
       <TwoStep />
       <h2 className="rule-title" style={{ marginTop: '1.4rem' }}>Access keys</h2>
       <p className="muted">A key lets LC viewer, Xpectra and Kekulex send files and drawings to the notebook in your name (<b>File › Send to notebook</b>).
-        Make one per computer; revoke it if the computer is lost or shared. The program asks for the notebook's address
+        Make one per computer; revoke it if the computer is lost or shared. A key works for a year; an administrator resetting your password or two-step login also stops your keys. The program asks for the notebook's address
         (<code>{location.origin}</code>) and the key once.</p>
       <form className="card row-form" onSubmit={create}>
         <label className="grow">Where it will be used<input value={name} onChange={e => setName(e.target.value)} placeholder="HPLC PC in room 214" /></label>
@@ -42,11 +42,12 @@ export default function KeysPage() {
         </div>
       )}
       <table className="list">
-        <thead><tr><th>Name</th><th>Key</th><th>Made</th><th>Last used</th><th /></tr></thead>
+        <thead><tr><th>Name</th><th>Key</th><th>Made</th><th>Last used</th><th>Works until</th><th /></tr></thead>
         <tbody>{keys.map(k => (
           <tr key={k.id} className={k.revoked_at ? 'muted' : ''}>
             <td>{k.name}</td><td className="mono">{k.prefix}…</td><td className="muted">{formatDate(k.created_at)}</td>
             <td className="muted">{k.last_used_at ? formatDate(k.last_used_at) : 'never'}</td>
+            <td className={k.expires_at && new Date(k.expires_at) < new Date() ? 'error' : 'muted'}>{k.expires_at ? formatDate(k.expires_at) : ''}</td>
             <td style={{ textAlign: 'right' }}>{k.revoked_at ? <span className="muted small">revoked {formatDate(k.revoked_at)}</span>
               : <button className="small ghost" onClick={async () => { if (confirm(`Revoke the key “${k.name}”? Programs using it stop at once.`)) { await api.post(`keys/${k.id}/revoke/`, {}); load() } }}>Revoke</button>}</td>
           </tr>

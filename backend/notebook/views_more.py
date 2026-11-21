@@ -15,7 +15,6 @@ import re
 
 from django.contrib.auth import get_user_model
 from django.db.models import Q
-from django.http import FileResponse
 from django.utils import timezone
 from rest_framework import mixins, serializers, status, viewsets
 from rest_framework.decorators import action, api_view
@@ -66,10 +65,11 @@ def related(request, exp):
     projects = visible_projects(request.user)
     seen = Experiment.objects.filter(project__in=projects).select_related('project', 'created_by')
     out = dict(
-        repeat_of=_entry(exp.repeat_of) if exp.repeat_of_id else None,
+        repeat_of=_entry(exp.repeat_of) if exp.repeat_of_id and exp.repeat_of.project in projects else None,
         repeats=[_entry(e) for e in seen.filter(repeat_of=exp)],
-        links_out=[dict(code=l.code, entry=_entry(l.experiment) if l.experiment_id else None,
-                        sample=dict(id=l.sample.id, code=l.sample.code, name=l.sample.name) if l.sample_id else None)
+        # a code written in the text names an entry or sample of any project; only those one may see are shown
+        links_out=[dict(code=l.code, entry=_entry(l.experiment) if l.experiment_id and l.experiment.project in projects else None,
+                        sample=dict(id=l.sample.id, code=l.sample.code, name=l.sample.name) if l.sample_id and l.sample.project in projects else None)
                    for l in exp.links_out.select_related('experiment__project', 'experiment__created_by', 'sample__project', 'sample__experiment__project')],
         links_in=[_entry(l.source) for l in exp.links_in.select_related('source__project', 'source__created_by')
                   if l.source.project in projects],
@@ -137,6 +137,7 @@ class TemplateViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.C
         t = serializer.instance
         if t.created_by_id != self.request.user.id and not self.request.user.is_staff:
             raise PermissionDenied('Only its author (or an administrator) changes a template.')
+        serializer.validated_data.pop('project', None)               # a template stays where it was made
         serializer.save()
         audit(self.request.user, 'template changed', project=t.project, name=t.name, archived=t.archived)
 
@@ -313,4 +314,5 @@ def search(request):
 def archive_file(request, exp):
     if not exp.archive:
         raise ValidationError('This entry has no archive: it is made when the entry is signed.')
-    return FileResponse(exp.archive.open('rb'), as_attachment=True, filename=f'{exp.code} signed archive.zip')
+    from .files import serve
+    return serve(exp.archive, f'{exp.code} signed archive.zip', inline_wanted=False)

@@ -123,7 +123,8 @@ class ExperimentSerializer(ExperimentListSerializer):
         fields = ExperimentListSerializer.Meta.fields + ['project_code', 'body', 'drawing', 'smiles', 'inchikeys', 'stoich',
                                                          'procedure', 'molecules', 'conditions', 'archive_sha256',
                                                          'samples', 'attachments', 'addenda', 'base_version']
-        read_only_fields = ['number', 'version', 'created_at', 'updated_at', 'signed_at', 'witnessed_at', 'archive_sha256']
+        # repeat_of is set by "Repeat" only: pointing it at any entry would show that entry's title to someone outside its project
+        read_only_fields = ['number', 'version', 'created_at', 'updated_at', 'signed_at', 'witnessed_at', 'archive_sha256', 'repeat_of']
 
     def get_samples(self, exp):
         qs = exp.samples.select_related('project', 'experiment__project').annotate(dataset_count=Count('datasets'))

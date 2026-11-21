@@ -17,7 +17,8 @@ export default defineConfig({
   webServer: [
     { command: 'node e2e/start-backend.mjs', url: 'http://127.0.0.1:8001/api/auth/me/', reuseExistingServer: false, timeout: 120_000,
       env: { E2E_PASSWORD: process.env.E2E_PASSWORD } },
-    { command: 'npx vite --port 5174 --strictPort', url: 'http://localhost:5174', reuseExistingServer: false, timeout: 120_000,
+    // the built app, as the server serves it (with the Caddyfile's Content-Security-Policy)
+    { command: 'npx vite build && npx vite preview --port 5174 --strictPort', url: 'http://localhost:5174', reuseExistingServer: false, timeout: 180_000,
       env: { BACKEND_URL: 'http://127.0.0.1:8001' } },
   ],
 })

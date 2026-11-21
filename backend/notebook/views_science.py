@@ -349,7 +349,8 @@ def similar(request, pk):
     out = []
     others = Dataset.objects.filter(sample__project__in=projects, status=Dataset.PARSED).exclude(pk=d.pk).select_related(
         'sample__project', 'sample__experiment__project')
-    for o in others.only('id', 'technique', 'preview', 'original_name', 'sample', 'summary'):
+    # the newest 3000 files: enough for a lab, and the search stays quick
+    for o in others.order_by('-uploaded_at').only('id', 'technique', 'preview', 'original_name', 'sample', 'summary')[:3000]:
         for label, k, ox, oy in _spectra_of(o):
             if k != kind:
                 continue
