@@ -756,3 +756,10 @@ tr.picked td { background: var(--accent-soft); }
 .palette.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
 .palette-swatches { display: flex; gap: 3px; } .palette-swatches i { width: 1.3rem; height: 1.3rem; border-radius: 4px; display: block; }
 .palette-name { font-size: .82rem; }
+
+/* the guide: a tutorial per level */
+.guide-lesson { margin: .8rem 0; }
+.guide-lesson h2 { font-size: 1.05rem; margin: 0 0 .4rem; }
+.guide-lesson ol { margin: 0; padding-left: 1.3rem; }
+.guide-lesson li { margin: .3rem 0; line-height: 1.5; }
+.guide .tabs { flex-wrap: wrap; }

@@ -27,6 +27,7 @@ import CompareEntriesPage from './pages/CompareEntriesPage'
 import PlanPage from './pages/PlanPage'
 import BenchPage from './pages/BenchPage'
 import LibraryPage from './pages/LibraryPage'
+import GuidePage from './pages/GuidePage'
 import SharedPage from './pages/SharedPage'
 import { WhatsNewPage, WhatsNewPopup } from './whatsnew'
 import { usePageTracking } from './telemetry'
@@ -59,6 +60,7 @@ export default function App() {
           <Link to="/library" className="icon calendar-link" title="Library: the lab's past papers, theses and procedures" aria-label="Library">📚</Link>
           <Link to="/plan" className="icon calendar-link" title="Plan: the week's experiments" aria-label="Plan">🗂</Link>
           <Link to="/calendar" className="icon calendar-link" title="Calendar: the entries of each day" aria-label="Calendar">📅</Link>
+          <Link to="/guide" className="icon calendar-link" title="Guide: a tutorial for each level (viewer, member, project owner, administrator)" aria-label="Guide">❓</Link>
           <FeedbackButton />
           <Bell />
           {user.is_staff && <Link to="/accounts" className="button ghost small" title="Make accounts, reset passwords">Accounts</Link>}
@@ -95,6 +97,7 @@ export default function App() {
           <Route path="/e/:id/bench" element={<BenchPage />} />
           <Route path="/library" element={<LibraryPage />} />
           <Route path="/whats-new" element={<WhatsNewPage />} />
+          <Route path="/guide" element={<GuidePage />} />
           <Route path="*" element={<div className="center">Page not found. <Link to="/">Projects</Link></div>} />
         </Routes>
       </main>

@@ -382,7 +382,7 @@ test("status: files unchanged, browser errors reported; what's new shown once", 
   await page.getByLabel('User name').fill('ana')
   await page.getByLabel('Password').fill(PW)
   await page.getByRole('button', { name: 'Log in' }).click()
-  await expect(page.locator('.whats-new')).toContainText('Scanned documents in the library')
+  await expect(page.locator('.whats-new')).toContainText('A guide for each level')
   await page.locator('.whats-new').getByRole('button', { name: 'Got it' }).click()
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible()
@@ -393,6 +393,22 @@ test("status: files unchanged, browser errors reported; what's new shown once", 
   await expect(page.getByText('✓ All files as stored')).toBeVisible({ timeout: 30_000 })
   await page.reload()
   await expect(page.locator('section').filter({ hasText: 'Errors in browsers' })).toContainText('E2E test error')
+})
+
+test('the guide opens on your level; the server level is for administrators', async ({ page }) => {
+  await login(page, 'bruno')
+  await page.getByRole('link', { name: 'Guide' }).click()
+  await expect(page.getByRole('tab', { name: 'Member', selected: true })).toBeVisible()
+  await expect(page.locator('.guide-lesson').first()).toContainText('Try a demo project')
+  await expect(page.getByRole('tab', { name: 'The server' })).toHaveCount(0)
+  await page.getByRole('tab', { name: 'Project owner' }).click()
+  await expect(page.locator('main')).toContainText('Members tab')
+  await page.getByRole('button', { name: 'Log out' }).click()
+  await login(page, 'ana')
+  await page.goto('/guide')
+  await expect(page.getByRole('tab', { name: 'Lab administrator', selected: true })).toBeVisible()
+  await page.getByRole('tab', { name: 'The server' }).click()
+  await expect(page.locator('main')).toContainText('docker compose build backend web')
 })
 
 test('green metrics, done before, compare, family, HPLC method, SI, plan board, bench mode', async ({ page }) => {

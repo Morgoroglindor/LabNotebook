@@ -7,6 +7,9 @@ import { useTitle } from './identity'
 export interface Release { id: number; date: string; title: string; items: string[] }
 
 export const RELEASES: Release[] = [
+  { id: 8, date: '2026-11-22', title: 'A guide for each level', items: [
+    '❓ in the top bar: a step-by-step tutorial for viewers, members, project owners and lab administrators. It opens on yours.',
+  ] },
   { id: 7, date: '2026-11-21', title: 'Scanned documents in the library', items: [
     '🔍 Scans and photos of pages (old theses, printed procedures) are read by OCR on the lab’s server, in English and Portuguese, then searched and read by the AI like any document.',
     'A PDF with scanned pages among its text: 🔍 Read scanned pages. Documents read by OCR say so: check their amounts and yields against the original.',
