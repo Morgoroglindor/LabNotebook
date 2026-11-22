@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import StructureSearch from '../components/StructureSearch'
-import { api, canWrite, formatDate, longDay, timeOf, type AuditEvent, type ExperimentListItem, type Member, type Project, type Role, type Sample,
+import { CATEGORY_NAME, api, canWrite, formatDate, longDay, timeOf, type AuditEvent, type ExperimentListItem, type Member, type Project, type Role, type Sample,
   type User } from '../api'
 import { eventLine } from '../components/HistoryPanel'
 import { useTitle } from '../identity'
@@ -45,7 +45,7 @@ export default function ProjectPage() {
               onBlur={e => rename('name', e.target.value)} onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
           ) : project.name}
         </h1>
-        <span className="chip">{project.my_role}</span>
+        <span className="chip">{project.my_role}</span>{project.group_name && <span className="chip" title="The research group this project belongs to">{project.group_name}</span>}
         <Link className="button small ghost" to={`/p/${project.id}/si`} title="The Supporting Information of a paper or chapter, as one Word file">📑 SI</Link>
         {write && <NewEntryButton project={project} onError={setError} />}
       </div>
@@ -264,7 +264,7 @@ function Members({ project }: { project: Project }) {
         <thead><tr><th>Name</th><th>User</th><th>Role</th>{owner && <th />}</tr></thead>
         <tbody>
           {members.map(m => (
-            <tr key={m.id}><td>{m.user.name}</td><td className="muted">{m.user.username}</td><td>{m.role}</td>
+            <tr key={m.id}><td>{m.user.name} {m.user.category && <span className="chip">{CATEGORY_NAME[m.user.category]}</span>}</td><td className="muted">{m.user.username}</td><td>{m.role}</td>
               {owner && <td><button className="ghost small" onClick={() => remove(m)}>Remove</button></td>}</tr>
           ))}
         </tbody>

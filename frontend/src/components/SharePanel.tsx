@@ -29,6 +29,7 @@ export default function SharePanel({ experimentId, canShare, onClose }: { experi
         <div className="section-head"><h2 className="rule-title">Share this entry, read only</h2><button className="small ghost" onClick={onClose}>Close</button></div>
         <p className="small muted" style={{ marginTop: 0 }}>Anyone with the link sees this page (text, images, conditions, the key results of its samples) and nothing
           else of the notebook, without an account. Instrument files are not included.</p>
+        {!canShare && <p className="muted small">Share links are made by the project's members who write in it (not by undergraduates or visitors).</p>}
         {canShare && <div className="share-make">
           <label>For whom (a note for you)<input value={note} onChange={e => setNote(e.target.value)} placeholder="Prof. Souza (UFRJ)" /></label>
           <label>Works for<select value={days} onChange={e => setDays(Number(e.target.value))}>

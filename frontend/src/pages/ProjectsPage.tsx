@@ -1,10 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { api, type Project } from '../api'
+import { api, supervised, type Project } from '../api'
 import { useTitle } from '../identity'
+import { useAuth } from '../auth'
 import WeekCard from '../components/WeekCard'
 
 export default function ProjectsPage() {
+  const { user } = useAuth()
   const [projects, setProjects] = useState<Project[] | null>(null)
   const [showNew, setShowNew] = useState(false)
   const [code, setCode] = useState('')
@@ -37,8 +39,11 @@ export default function ProjectsPage() {
     <div className="page">
       <div className="page-head">
         <h1>Projects</h1>
+        <Link className="button ghost small" to="/thesis" title="Your chemistry, chapter by chapter, as one Word file">🎓 Thesis</Link>
         <button className="ghost small" disabled={demoBusy} onClick={demo} title="A filled-in example project of your own (an esterification with HPLC and UV-vis data) to try things on">{demoBusy ? 'Making the demo…' : 'Try a demo project'}</button>
-        <button className={showNew ? '' : 'primary'} onClick={() => setShowNew(v => !v)}>{showNew ? 'Cancel' : '＋ New project'}</button>
+        {supervised(user)
+          ? <span className="muted small" title="Undergraduates and visitors work in the projects others add them to">projects: made by your PI or graduate students</span>
+          : <button className={showNew ? '' : 'primary'} onClick={() => setShowNew(v => !v)}>{showNew ? 'Cancel' : '＋ New project'}</button>}
       </div>
       {showNew && (
         <form className="card row-form" onSubmit={create}>

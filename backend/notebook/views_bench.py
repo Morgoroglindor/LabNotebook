@@ -176,6 +176,49 @@ def si_export(request):
     return r
 
 
+@api_view(['POST'])
+def thesis_export(request):
+    """A thesis's chemistry as one Word document: {title, author, degree, institution, year, chapters: [{title, intro,
+    entries: [as for the SI]}]}: a title page, each chapter with its entries' procedures, and the references cited in
+    them (by DOI, in the order first cited). Recorded in each entry's history."""
+    from .export_docx import thesis_docx
+    from .models import Reference
+    from .views_science import formatted
+    d = request.data
+    chapters_in = [c for c in (d.get('chapters') or []) if c.get('entries')]
+    if not chapters_in:
+        raise ValidationError({'chapters': 'Put entries into at least one chapter.'})
+    wanted = [x.get('experiment') for c in chapters_in for x in c['entries']]
+    exps = {e.id: e for e in Experiment.objects.filter(pk__in=wanted, project__in=visible_projects(request.user)).select_related('project')}
+    if len(exps) != len(set(wanted)):
+        raise ValidationError({'chapters': 'Entries of your projects only.'})
+    chapters, cited, seen = [], [], set()
+    refs = {}
+    for r in Reference.objects.filter(project__in={e.project_id for e in exps.values()}):
+        refs.setdefault(r.project_id, []).append(r)
+    for c in chapters_in:
+        parts = []
+        for x in c['entries']:
+            e = exps[x['experiment']]
+            parts.append(dict(experiment=e, heading=str(x.get('heading') or e.title)[:300], scheme=x.get('scheme'),
+                              reagents=x.get('reagents') or [], body=x.get('body') or {}, source=str(x.get('source') or '')[:300]))
+            text = (e.text or '').lower()
+            for r in refs.get(e.project_id, []):                      # the references this entry cites
+                if r.doi.lower() in text and r.doi.lower() not in seen:
+                    seen.add(r.doi.lower())
+                    cited.append(formatted(r.csl, r.doi))
+        chapters.append(dict(title=str(c.get('title') or '')[:200], intro=str(c.get('intro') or '')[:20000], parts=parts))
+    meta = {k: str(d.get(k) or '')[:300] for k in ('title', 'author', 'degree', 'institution', 'year')}
+    content = thesis_docx(meta, chapters, cited)
+    for c in chapters:
+        for p in c['parts']:
+            audit(request.user, 'procedure exported', experiment=p['experiment'], format='docx (thesis)', version=p['experiment'].version)
+    name = re.sub(r'[^\w\- ]+', '', meta['title'] or 'Thesis').strip()[:80] or 'Thesis'
+    r = HttpResponse(content, content_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+    r['Content-Disposition'] = f'attachment; filename="{name}.docx"'
+    return r
+
+
 # ------------------------------------------------------------------------------------------- the lab's reactions
 @api_view(['GET'])
 def lab_reactions(request):

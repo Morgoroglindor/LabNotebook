@@ -108,6 +108,46 @@ def si_docx(title, intro, parts):
     return out.getvalue()
 
 
+def thesis_docx(meta, chapters, references):
+    """A thesis's experimental part (or the whole of its chemistry): a title page, then each chapter with its opening
+    text and its entries' procedures (scheme, reagents, procedure, characterisation), then the references cited in
+    those entries, numbered in the order they are first cited."""
+    from docx.enum.text import WD_BREAK
+    doc = _document()
+    for _ in range(6):
+        doc.add_paragraph()
+    t = doc.add_paragraph()
+    t.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    run = t.add_run(meta.get('title') or 'Thesis')
+    run.bold, run.font.size = True, Pt(22)
+    for line, size in ((meta.get('author'), 14), (meta.get('degree'), 12), (meta.get('institution'), 12), (meta.get('year'), 12)):
+        if line:
+            p = doc.add_paragraph()
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p.add_run(str(line)).font.size = Pt(size)
+    doc.paragraphs[-1].add_run().add_break(WD_BREAK.PAGE)
+    for n, ch in enumerate(chapters, 1):
+        doc.add_heading(f"{n}. {ch.get('title') or 'Chapter'}", level=1)
+        for para in (ch.get('intro') or '').split(chr(10) * 2):
+            if para.strip():
+                doc.add_paragraph(para.strip())
+        for i, part in enumerate(ch.get('parts') or []):
+            if i:
+                doc.add_paragraph()
+            _procedure(doc, part['experiment'], part['heading'], part['scheme'], part['reagents'], part['body'], part['source'], level=2)
+        if n < len(chapters):
+            doc.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
+    if references:
+        doc.add_heading('References', level=1)
+        for i, text in enumerate(references, 1):
+            p = doc.add_paragraph()
+            p.add_run(f'({i}) ').bold = True
+            p.add_run(text)
+    out = io.BytesIO()
+    doc.save(out)
+    return out.getvalue()
+
+
 def _procedure(doc, experiment, title, scheme, reagents, body, source, level=1):
     doc.add_heading(title, level=level)
     if scheme and isinstance(scheme, str) and scheme.startswith('data:image/png;base64,'):

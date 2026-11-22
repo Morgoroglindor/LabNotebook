@@ -21,7 +21,7 @@ from rest_framework.decorators import action, api_view
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
-from .models import (Attachment, Comment, Dataset, Experiment, Membership, Notification, Sample, Template, audit, notify)
+from .models import (Profile, supervised, Attachment, Comment, Dataset, Experiment, Membership, Notification, Sample, Template, audit, notify)
 from .permissions import can_write, visible_projects
 from .serializers import UserSerializer
 from .textutil import find_codes, resolve as resolve_code, strip_for_repeat
@@ -185,10 +185,28 @@ def request_witness(request, exp):
     u = User.objects.filter(username=request.data.get('username', '')).first()
     if not u or exp.project.role_of(u) is None or u.pk == exp.created_by_id:
         raise ValidationError({'username': 'Choose a project member other than the author.'})
+    if supervised(exp.created_by) and supervised(u):
+        raise ValidationError({'username': 'Choose a graduate student, a postdoc, a PI or an administrator: they approve this entry.'})
     who = request.user.get_full_name() or request.user.username
     notify(u, request.user, 'witness', f'{who} asks you to witness {exp.code} {exp.title}', exp)
     audit(request.user, 'witness requested', experiment=exp, witness=u.username)
     return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+def ask_approval(request, exp):
+    """An undergraduate signed an entry: the project's graduate students, owners and PIs who are members are asked to
+    approve it (the lab's PIs when the project has none of them)."""
+    who = request.user.get_full_name() or request.user.username
+    people = [m.user for m in exp.project.memberships.select_related('user') if m.user_id != exp.created_by_id
+              and m.user.is_active and m.role != 'viewer' and not supervised(m.user)]
+    if not people:
+        pis = Profile.objects.filter(category=Profile.PI, user__is_active=True).select_related('user')
+        if exp.project.group_id:                                  # the PIs of the project's research group
+            pis = pis.filter(group_id=exp.project.group_id) or pis
+        people = [p.user for p in pis]
+    for u in people:
+        notify(u, request.user, 'witness', f'{who} signed {exp.code} {exp.title}: please approve it', exp)
+    audit(request.user, 'approval requested', experiment=exp, of=[u.username for u in people])
 
 
 class NotificationViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
@@ -196,6 +214,8 @@ class NotificationViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
         return Notification.objects.filter(user=self.request.user).select_related('actor', 'experiment__project')
 
     def list(self, request, *args, **kwargs):
+        from .views_people import remind_endings
+        remind_endings()                                           # a week before someone's last day (once an hour at most)
         qs = self.get_queryset()
         return Response(dict(unread=qs.filter(read_at__isnull=True).count(), items=[
             dict(id=n.id, kind=n.kind, text=n.text, created_at=n.created_at, read=n.read_at is not None,

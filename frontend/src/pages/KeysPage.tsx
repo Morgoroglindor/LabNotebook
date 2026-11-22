@@ -1,7 +1,7 @@
 import QRCode from 'qrcode'
 import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '../auth'
-import { api, formatDate } from '../api'
+import { supervised, api, formatDate } from '../api'
 import { useTitle } from '../identity'
 import { dictationOn, dictationSupported, setDictation } from '../dictation'
 import { PALETTES, setPalette, usePalette } from '../palettes'
@@ -32,6 +32,8 @@ export default function KeysPage() {
       <Colours />
       <Dictation />
       <h2 className="rule-title" style={{ marginTop: '1.4rem' }}>Access keys</h2>
+      {supervised(user) ? <p className="muted">Undergraduates and visitors do not connect the desktop programs (LC viewer, Xpectra, Kekulex) with a key:
+        upload your files on the sample's page instead, or ask a graduate student to send them.</p> : <>
       <p className="muted">A key lets LC viewer, Xpectra and Kekulex send files and drawings to the notebook in your name (<b>File › Send to notebook</b>).
         Make one per computer; revoke it if the computer is lost or shared. A key works for a year; an administrator resetting your password or two-step login also stops your keys. The program asks for the notebook's address
         (<code>{location.origin}</code>) and the key once.</p>
@@ -58,6 +60,7 @@ export default function KeysPage() {
           </tr>
         ))}</tbody>
       </table>
+      </>}
     </div>
   )
 }

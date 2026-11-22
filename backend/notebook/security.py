@@ -174,6 +174,11 @@ def login_view(request):
         record(request, username, False, 'password')
         _warn_if_now_blocked(username)
         return Response({'detail': 'Wrong user name or password.'}, status=status.HTTP_400_BAD_REQUEST)
+    from .models import account_ended
+    if account_ended(user):                                       # a visitor after their last day
+        record(request, username, False, 'ended', user)
+        return Response({'detail': 'This account has reached its end date: ask a lab administrator, PI or lab manager to extend it.'},
+                        status=status.HTTP_403_FORBIDDEN)
     tf = TwoFactor.objects.filter(user=user, enabled_at__isnull=False).first()
     if tf is not None:
         code = request.data.get('code')

@@ -1,10 +1,26 @@
 // The backend's REST API (Django, /api/...). Session cookie for login; the CSRF token from its cookie on changes.
 
 export type Role = 'owner' | 'member' | 'viewer'
-export interface User { id: number; username: string; name: string; is_staff: boolean }
+export interface ResearchGroup { id: number; name: string; people: number; projects: { id: number; code: string; name: string }[] }
+export type Category = 'admin' | 'pi' | 'lab_manager' | 'postdoc' | 'graduate' | 'technician' | 'undergraduate' | 'visitor'
+export interface User { id: number; username: string; name: string; is_staff: boolean; category: Category }
+/** The positions in the lab, in order of seniority; what each may do is by right (as the backend's Profile). */
+export const CATEGORIES: [Category, string][] = [['admin', 'Admin'], ['pi', 'PI'], ['lab_manager', 'Lab manager'], ['postdoc', 'Postdoc'],
+  ['graduate', 'Graduate'], ['technician', 'Technician'], ['undergraduate', 'Undergraduate'], ['visitor', 'Visitor']]
+export const CATEGORY_NAME = Object.fromEntries(CATEGORIES) as Record<Category, string>
+type Who = { category?: Category } | null | undefined
+const has = (u: Who, cs: Category[]) => !!u?.category && cs.includes(u.category)
+/** Undergraduates and visitors: no projects of their own, share links or access keys; their entries are approved. */
+export const supervised = (u: Who) => has(u, ['undergraduate', 'visitor'])
+/** Admins, PIs and lab managers look after accounts (PIs and lab managers: those of the positions below them). */
+export const managesAccounts = (u: Who) => has(u, ['admin', 'pi', 'lab_manager'])
+/** PIs and postdocs read every project of their group, and have the supervision page. */
+export const readsAll = (u: Who) => has(u, ['pi', 'postdoc'])
+/** The positions a PI or lab manager gives and manages. */
+export const MANAGED: Category[] = ['postdoc', 'graduate', 'technician', 'undergraduate', 'visitor']
 export interface Project {
   id: number; code: string; name: string; description: string; archived: boolean; created_at: string
-  my_role: Role | null; experiment_count: number; sample_count: number
+  my_role: Role | null; experiment_count: number; sample_count: number; group: number | null; group_name: string | null
 }
 export interface Member { id: number; user: User; role: Role }
 export interface Sample {

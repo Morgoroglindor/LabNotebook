@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from './auth'
+import { managesAccounts, readsAll } from './api'
 import Bell from './components/Bell'
 import FeedbackButton from './components/FeedbackButton'
 import TimerTray from './components/TimerTray'
@@ -28,6 +29,8 @@ import PlanPage from './pages/PlanPage'
 import BenchPage from './pages/BenchPage'
 import LibraryPage from './pages/LibraryPage'
 import GuidePage from './pages/GuidePage'
+import SupervisionPage from './pages/SupervisionPage'
+import ThesisPage from './pages/ThesisPage'
 import SharedPage from './pages/SharedPage'
 import { WhatsNewPage, WhatsNewPopup } from './whatsnew'
 import { usePageTracking } from './telemetry'
@@ -60,10 +63,11 @@ export default function App() {
           <Link to="/library" className="icon calendar-link" title="Library: the lab's past papers, theses and procedures" aria-label="Library">📚</Link>
           <Link to="/plan" className="icon calendar-link" title="Plan: the week's experiments" aria-label="Plan">🗂</Link>
           <Link to="/calendar" className="icon calendar-link" title="Calendar: the entries of each day" aria-label="Calendar">📅</Link>
+          {readsAll(user) && <Link to="/supervision" className="icon calendar-link" title="Supervision: the people below you, and what waits for you" aria-label="Supervision">👥</Link>}
           <Link to="/guide" className="icon calendar-link" title="Guide: a tutorial for each level (viewer, member, project owner, administrator)" aria-label="Guide">❓</Link>
           <FeedbackButton />
           <Bell />
-          {user.is_staff && <Link to="/accounts" className="button ghost small" title="Make accounts, reset passwords">Accounts</Link>}
+          {managesAccounts(user) && <Link to="/accounts" className="button ghost small" title={user.is_staff ? 'Make accounts, reset passwords' : 'The accounts of the positions below yours'}>Accounts</Link>}
           {user.is_staff && <Link to="/status" className="button ghost small status-link" title="Disk, database, backups">Status</Link>}
           <ThemeButton />
           <Link to="/keys" className="user" title="Your password, and access keys for LC viewer, Xpectra and Kekulex"><span className="avatar">{initials}</span><span className="user-name">{user.name}</span></Link>
@@ -98,6 +102,8 @@ export default function App() {
           <Route path="/library" element={<LibraryPage />} />
           <Route path="/whats-new" element={<WhatsNewPage />} />
           <Route path="/guide" element={<GuidePage />} />
+          <Route path="/supervision" element={<SupervisionPage />} />
+          <Route path="/thesis" element={<ThesisPage />} />
           <Route path="*" element={<div className="center">Page not found. <Link to="/">Projects</Link></div>} />
         </Routes>
       </main>

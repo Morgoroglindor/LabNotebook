@@ -1,19 +1,24 @@
-// The guide: a tutorial for each level of the notebook (viewer, member, project owner, lab administrator, and, for
-// administrators, the server). Step by step, with the names of the buttons as they are on the pages. It opens on the
-// reader's own level; ?level= picks another. Keep it in step with the README when a feature changes.
+// The guide: a tutorial for each level of the notebook. First the positions in the lab, in order of seniority (Admin >
+// PI > Lab manager > Postdoc > Graduate > Technician > Undergraduate > Visitor); then the roles in a project (owner,
+// member, viewer); and, for administrators, the server. Step by step, with the names of the buttons as they are on the pages. It opens on the
+// reader's own category; ?level= picks another. Keep it in step with the README when a feature changes.
 import { type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth'
 import { useTitle } from '../identity'
 
-interface Lesson { title: string; steps: ReactNode[]; tip?: ReactNode }
-interface Level { id: string; name: string; who: string; lessons: Lesson[]; staffOnly?: boolean }
+type Step = ReactNode | { node: ReactNode; skip: string[] }
+interface Lesson { title: string; steps: Step[]; tip?: ReactNode }
+interface Level { id: string; name: string; who: string; lessons: Lesson[]; group: 'category' | 'project' | 'server'; staffOnly?: boolean }
+
+/** A step left out of the tutorials of these levels (an undergraduate makes no share links or access keys). */
+const notFor = (node: ReactNode, ...skip: string[]) => ({ node, skip })
+const isSkip = (s: Step): s is { node: ReactNode; skip: string[] } => typeof s === 'object' && s !== null && 'skip' in s
 
 const k = (keys: string) => <kbd>{keys}</kbd>
 
-const LEVELS: Level[] = [
-  {
-    id: 'viewer', name: 'Viewer', who: 'You can read a project (its entries, samples and data) but not change it: a supervisor, a collaborator, a student following a project.',
+const VIEWER: Level = {
+    group: 'project', id: 'viewer', name: 'Viewer', who: 'You can read a project (its entries, samples and data) but not change it: a supervisor, a collaborator, a student following a project.',
     lessons: [
       { title: 'Log in and make the account yours', steps: [
         'Log in with the user name and first password an administrator gave you.',
@@ -44,9 +49,10 @@ const LEVELS: Level[] = [
         'When the AI assistant is on, ✦ Ask answers a question from the documents, citing them. Check its answer in the document it cites.',
       ] },
     ],
-  },
-  {
-    id: 'member', name: 'Member', who: 'You work in a project: you write entries, add samples and data, and sign your work.',
+}
+
+const MEMBER: Level = {
+    group: 'project', id: 'member', name: 'Member', who: 'You work in a project: you write entries, add samples and data, and sign your work.',
     lessons: [
       { title: 'Start: a demo project to try things on', steps: [
         <>On the home page, <b>Try a demo project</b> gives you a project of your own with a finished esterification (drawing, amounts, an HPLC run, a
@@ -61,12 +67,12 @@ const LEVELS: Level[] = [
         <>Make the product a <b>sample</b> (from the molecule in the drawing: its code is the entry's code with -1, -2 …). Note where it is kept; 🏷 <b>Label</b> prints a vial label with a QR code.</>,
         <>Add the result: the yield in the stoichiometry, the <b>outcome</b> next to the status (worked / partly / failed, and why: a failed reaction is then found before someone runs it again).</>,
         <>📄 <b>Final procedure</b> drafts the journal-style text (scheme, reagents table, amounts, yield, data) to edit and export as Word or PDF.</>,
-        <>When it is finished: <b>Sign</b> with your password. The page closes; ask a colleague to <b>witness</b> it. Later notes go in addenda. ↻ <b>Repeat</b> starts a new page with the same drawing, amounts and plan.</>,
+        <>When it is finished: <b>Sign</b> with your password. The page closes; ask a colleague to <b>witness</b> it (an undergraduate's entry is <b>approved</b> instead: see Undergraduate). Later notes go in addenda. ↻ <b>Repeat</b> starts a new page with the same drawing, amounts and plan.</>,
       ] },
       { title: 'Instrument data', steps: [
         <>On the sample page, upload the instrument file (an Agilent .D or Waters .raw folder as a .zip). The raw file is kept unchanged with its SHA-256 and read for you.</>,
-        <>From LC viewer or Xpectra: <b>File → Send to the lab notebook…</b> sends the open file to the sample whose code is in its name (BT-001-1_run3.lcd → BT-001-1). The first time it asks for the notebook's address and an <b>access key</b>: make one in Your account (click your name) → Access keys; it is shown once.</>,
-        <>Kekulex: <b>Send the drawing to the lab notebook…</b> puts a drawing into an entry. ↗ <b>Open in LC viewer / Xpectra</b> on a file opens it in the desktop program.</>,
+        notFor(<>From LC viewer or Xpectra: <b>File → Send to the lab notebook…</b> sends the open file to the sample whose code is in its name (BT-001-1_run3.lcd → BT-001-1). The first time it asks for the notebook's address and an <b>access key</b>: make one in Your account (click your name) → Access keys; it is shown once.</>, 'undergraduate'),
+        notFor(<>Kekulex: <b>Send the drawing to the lab notebook…</b> puts a drawing into an entry. ↗ <b>Open in LC viewer / Xpectra</b> on a file opens it in the desktop program.</>, 'undergraduate'),
         <>On the sample page: <b>Characterisation</b> writes the paragraph for your thesis or SI from its data (MS found vs calculated, HPLC, λmax).</>,
         'Several HPLC runs of one reaction: the entry shows reaction monitoring (area % over time, and when it stopped changing).',
       ] },
@@ -78,13 +84,14 @@ const LEVELS: Level[] = [
       { title: 'Working together', steps: [
         <>Comment on an entry and @mention someone: they get a 🔔. <b>Your week</b> on the home page lists drafts to finish, witness requests and mentions.</>,
         <>⇄ <b>Compare</b> puts two entries side by side; the side of an entry shows when <b>the lab has done this before</b> (same product or a similar reaction).</>,
-        <>🔗 <b>Share</b> on an entry: a read-only link for someone without an account, for 1 to 90 days; <b>Stop</b> ends it at once. Only that entry is shown.</>,
+        notFor(<>🔗 <b>Share</b> on an entry: a read-only link for someone without an account, for 1 to 90 days; <b>Stop</b> ends it at once. Only that entry is shown.</>, 'undergraduate'),
         <>💬 in the top bar: tell the administrators what is odd, missing or nice. They answer through your 🔔.</>,
       ] },
     ],
-  },
-  {
-    id: 'owner', name: 'Project owner', who: 'You run a project (the student or postdoc who leads it, or the supervisor): you add people, set it up and follow it.',
+}
+
+const OWNER: Level = {
+    group: 'project', id: 'owner', name: 'Project owner', who: 'You run a project (the student or postdoc who leads it, or the supervisor): you add people, set it up and follow it.',
     lessons: [
       { title: 'Set up a project', steps: [
         <><b>＋ New project</b> on the home page: a code (it starts every entry and sample code, e.g. BT) and a name. You are its owner.</>,
@@ -106,16 +113,24 @@ const LEVELS: Level[] = [
         <><b>Structure search</b>: find an exact molecule or a substructure among the project's drawings.</>,
       ] },
     ],
-  },
-  {
-    id: 'admin', name: 'Lab administrator', who: 'You look after the notebook for the lab: accounts, the library, and that everything is well. Administrators are owners of every project.',
+}
+
+const ADMIN: Level = {
+    group: 'category', id: 'admin', name: 'Admin', who: 'The top category: you look after the notebook for the lab (accounts and categories, the library, and that everything is well). Administrators are owners of every project.',
     lessons: [
       { title: 'Accounts', steps: [
-        <><Link to="/accounts">Accounts</Link> (top bar) → make an account: name, user name, and optionally a project and role to put them in, or a demo project to try things on.</>,
+        <><Link to="/accounts">Accounts</Link> (top bar) → make an account: name, user name, its <b>position</b> (Admin, PI, Lab manager, Postdoc, Graduate, Technician, Undergraduate, Visitor), a <b>last day</b> for a visitor, and optionally a project and role to put them in, or a demo project to try things on.</>,
+        <>Change someone's position on their row (a student who graduated, a new PI) and their end date. The tutorials of each position say what it may do.</>,
         'You get a first password and a ready-to-send message (address, user name, password). Send it in a private message; they change the password at the first login.',
         <>Forgotten password: <b>New password</b>. Lost phone for two-step login: reset it there. Someone blocked after wrong passwords (5 for an account in 15 minutes): <b>Unblock</b>.</>,
-        <>Someone who left: <b>deactivate</b> (their entries and signatures stay). Make or remove other administrators there too; every change is in the audit trail.</>,
+        <>Someone leaving: <b>Hand over</b> the projects they own to a colleague, then <b>deactivate</b> them (their entries and signatures stay). A week before an account's last day, you and they get a 🔔. Every change is in the audit trail.</>,
+        <>A new account gets a welcome in its 🔔 pointing to its tutorial here.</>,
       ], tip: 'Give each person their own account: signatures and the audit trail are only worth something when nobody shares a password.' },
+      { title: 'Research groups (when several share the notebook)', steps: [
+        <>On <Link to="/accounts">Accounts</Link>, <b>Research groups</b>: make one per group ("Lima group"), then choose each project's group there and each person's group on their row.</>,
+        'A PI or postdoc in a group then reads that group\'s projects (and those in no group); a PI or lab manager in a group looks after that group\'s accounts, and the accounts they make join it. New projects join their maker\'s group.',
+        'Without groups the whole lab is one, as before. Removing a group keeps its people and projects, in no group.',
+      ] },
       { title: 'Check that all is well', steps: [
         <><Link to="/status">Status</Link> (top bar): disk space, database size, the last backups, files that could not be read, the current tester link (with Copy).</>,
         <><b>Logins</b>: who logged in, from where, and the wrong tries. <b>Files unchanged?</b> re-reads every stored file and checks it against the SHA-256 recorded when it came in.</>,
@@ -133,9 +148,10 @@ const LEVELS: Level[] = [
         <>Everyone sees a short <Link to="/whats-new">What's new</Link> note once. Point testers to it, and to this guide (❓ in the top bar).</>,
       ] },
     ],
-  },
-  {
-    id: 'server', name: 'The server', staffOnly: true,
+}
+
+const SERVER: Level = {
+    group: 'server', id: 'server', name: 'The server', staffOnly: true,
     who: 'For whoever runs the machine the notebook is on (now this PC: Docker in WSL Debian, the tester link by a Cloudflare tunnel). The README has every detail.',
     lessons: [
       { title: 'Keep it running', steps: [
@@ -157,28 +173,138 @@ const LEVELS: Level[] = [
         'Keep .env private: it holds the secret key and any API key.',
       ] },
     ],
-  },
-]
+}
+
+const SUPERVISION: Lesson = { title: 'The supervision page', steps: [
+  <>👥 <Link to="/supervision">Supervision</Link> (top bar): one card per person below you in your group: entries of the last two weeks, entries to <b>approve</b>, drafts not signed after two weeks, samples without data, their last activity, and an end date coming.</>,
+  <>Tick <b>only those with something waiting</b> for a quick look before the group meeting; each entry and sample is a link.</>,
+] }
+
+const THESIS: Lesson = { title: 'Your thesis', steps: [
+  <>🎓 <Link to="/thesis">Thesis</Link> (home page): your entries with a reaction, from all your projects. Choose a chapter next to each; order them; name each compound.</>,
+  'Fill in the title page (title, degree, institution, year) and how compounds are numbered: per chapter (1.1, 1.2 …) or through the thesis (1, 2, 3 …).',
+  <>⤓ <b>Word</b>: the title page, each chapter with its opening text and each compound's scheme, reagents table, procedure and characterisation (as on its final-procedure page: edit it there first), and the references cited in those entries.</>,
+  'The plan is kept in this browser while you work on it, so you can come back to it.',
+] }
+
+const PI: Level = {
+  group: 'category', id: 'pi', name: 'PI', who: 'Below Admin: a principal investigator, who leads the group. You read every project of the lab, approve the students\' work, look after the accounts of the positions below yours and add to the library.',
+  lessons: [
+    { title: 'What a PI can do', steps: [
+      <>You read <b>every project</b> of the lab (as a viewer where you are not a member): the home page lists them all. To write in one, have its owner add you, or make your own with <b>＋ New project</b>.</>,
+      <>You <b>witness and approve</b> entries in any project: an undergraduate's signed entry counts as done once you (or a graduate student or an administrator) approve it. The 🔔 tells you when one is waiting.</>,
+      <><Link to="/accounts">Accounts</Link> (top bar) shows the accounts of the positions below yours (Postdoc, Graduate, Technician, Undergraduate, Visitor): make new ones (with a first password to hand over and a project to join), give a <b>New password</b>, reset two-step login, <b>Unblock</b>, change someone's position among those, and give a visitor a last day. Administrators, PIs, lab managers and deactivating are for the lab administrators.</>,
+      <>📚 <Link to="/library">Library</Link> → <b>＋ Add a document</b>: the group's papers, theses and old procedures, and let the AI read them (see the Admin tutorial, <i>The library</i>).</>,
+      <>Someone leaving: <b>Hand over</b> (on Accounts) gives the projects they own to a colleague; a week before a visitor's last day you get a 🔔.</>,
+    ] },
+    SUPERVISION,
+    ...OWNER.lessons.slice(1),
+  ],
+}
+
+const GRADUATE: Level = {
+  group: 'category', id: 'graduate', name: 'Graduate', who: 'Below Postdoc: a graduate student (master\'s or PhD). You run your own projects, do the daily work, and approve the entries of the undergraduates and visitors in your projects.',
+  lessons: [
+    { title: 'What a graduate student can do', steps: [
+      <>Everything of the daily work below, and your own projects: <b>＋ New project</b> on the home page (see Project owner for setting one up and adding people).</>,
+      <>Approve the entries of the undergraduates and visitors in your projects: on their signed entry, <b>✅ Approve this entry</b> with your password (🔔 tells you when one is waiting). Until then it shows "awaiting approval".</>,
+      <>Share links for people outside the notebook, and access keys for the desktop programs.</>,
+    ] },
+    ...MEMBER.lessons,
+    THESIS,
+  ],
+}
+
+const UNDERGRADUATE: Level = {
+  group: 'category', id: 'undergraduate', name: 'Undergraduate', who: 'Below Technician: an undergraduate (a research or final-year student). You work in the projects your PI or a graduate student adds you to; your signed entries are approved by one of them.',
+  lessons: [
+    { title: 'What is different for you', steps: [
+      <>You work in the projects a PI or a graduate student adds you to; you do not make projects (but <b>Try a demo project</b> on the home page is yours to practise on).</>,
+      <>When an entry is finished, <b>Sign</b> it as usual: the graduate students and PIs of the project are told, and it shows "awaiting approval" until one of them <b>approves</b> it. Then it counts as done.</>,
+      <>No share links for people outside the notebook, and no access keys: upload your instrument files on the sample's page (or ask your graduate student to send them from LC viewer or Xpectra).</>,
+    ], tip: 'Ask early: your graduate student or PI can read your entries at any time, and comments (@name) reach them.' },
+    ...MEMBER.lessons.map(l => ({ ...l, steps: l.steps.filter(s => !(isSkip(s) && s.skip.includes('undergraduate'))) })),
+  ],
+}
+
+const LAB_MANAGER: Level = {
+  group: 'category', id: 'lab_manager', name: 'Lab manager', who: 'Below PI: you run the lab day to day: the people\'s accounts, the library, the instruments and what is kept where. You read the projects you are a member of.',
+  lessons: [
+    { title: 'What a lab manager can do', steps: [
+      <><Link to="/accounts">Accounts</Link> (top bar): the accounts of the positions below yours (Postdoc, Graduate, Technician, Undergraduate, Visitor), as a PI does: new accounts with a first password to hand over, <b>New password</b>, two-step reset, <b>Unblock</b>, positions among those, and a <b>last day</b> for visitors (the account stops logging in after it).</>,
+      <>📚 <Link to="/library">Library</Link>: add the lab's documents (SOPs, safety sheets, old theses, scans) and let the AI read them (see the Admin tutorial, <i>The library</i>).</>,
+      <>Unlike a PI you read only the projects you are in: ask a project's owner to add you (a viewer is enough to follow it).</>,
+      <>Your own work and projects as a graduate student's (see Graduate): projects, keys for the instrument PCs, share links.</>,
+    ], tip: 'Give visitors an end date when you make their account: nobody has to remember to close it.' },
+    ...OWNER.lessons.slice(0, 1),
+  ],
+}
+
+const POSTDOC: Level = {
+  group: 'category', id: 'postdoc', name: 'Postdoc', who: 'Below Lab manager: a postdoctoral researcher. You do research like a graduate student, read every project of the lab and approve the students\' entries; accounts stay with the PI and the lab manager.',
+  lessons: [
+    { title: 'What a postdoc can do', steps: [
+      <>You read <b>every project</b> of the lab (as a viewer where you are not a member), to help the students: the home page lists them all.</>,
+      <>You <b>approve</b> undergraduates' and visitors' signed entries in any project: <b>✅ Approve this entry</b> with your password. The 🔔 tells you when one is waiting.</>,
+      <>Your own projects, keys for the desktop programs and share links, as a graduate student.</>,
+    ] },
+    SUPERVISION,
+    ...MEMBER.lessons.slice(1),
+    ...OWNER.lessons.slice(1),
+  ],
+}
+
+const TECHNICIAN: Level = {
+  group: 'category', id: 'technician', name: 'Technician', who: 'Below Graduate: you run the instruments and the lab\'s routine work. Your rights are a graduate student\'s; the position shows who looks after the instruments.',
+  lessons: [
+    { title: 'Instruments and the notebook', steps: [
+      <>Make an <b>access key</b> for each instrument PC (click your name → Your account → Access keys) and enter it in LC viewer or Xpectra: <b>File → Send to the lab notebook…</b> then sends each run to the sample in its file name (BT-001-1_run3.lcd → BT-001-1).</>,
+      <>Write each HPLC method once in a project's <b>HPLC methods</b> tab (column, eluents, gradient, flow, detection), so every run names its method.</>,
+      <>Calibration curves (a project's <b>Data</b> tab): standards, the fit with R², and the unknowns' concentrations.</>,
+      <>🏷 Labels for the samples you measure, and 📷 in the top bar on a phone to open a sample from its label.</>,
+    ] },
+    ...MEMBER.lessons.slice(1),
+  ],
+}
+
+const VISITOR: Level = {
+  group: 'category', id: 'visitor', name: 'Visitor', who: 'Below Undergraduate: a visiting researcher or an outside collaborator. You work in the projects you are added to, like an undergraduate, and your account may have a last day.',
+  lessons: [
+    { title: 'What is different for you', steps: [
+      <>You work in the projects you are added to; you do not make projects (but <b>Try a demo project</b> on the home page is yours to practise on).</>,
+      <>Your signed entries are <b>approved</b> by a graduate student, a postdoc or a PI of the project, as an undergraduate's: until then they show "awaiting approval".</>,
+      <>No share links and no access keys: upload files on the sample's page.</>,
+      <>Your account may have a <b>last day</b> (the lab manager or PI sets it): after it you can no longer log in. Your entries stay in the notebook.</>,
+    ] },
+    ...UNDERGRADUATE.lessons.slice(1),
+  ],
+}
+
+// the positions in order of seniority; then the roles in a project; then the server
+const LEVELS: Level[] = [ADMIN, PI, LAB_MANAGER, POSTDOC, GRADUATE, TECHNICIAN, UNDERGRADUATE, VISITOR, OWNER, MEMBER, VIEWER, SERVER]
 
 export default function GuidePage() {
   const { user } = useAuth()
   const [params, setParams] = useSearchParams()
   useTitle('Guide')
   const levels = LEVELS.filter(l => !l.staffOnly || user?.is_staff)
-  const id = params.get('level') || (user?.is_staff ? 'admin' : 'member')
-  const level = levels.find(l => l.id === id) || levels[1]
+  const id = params.get('level') || user?.category || 'graduate'
+  const level = levels.find(l => l.id === id) || GRADUATE
+  const tab = (l: Level) => <button key={l.id} role="tab" aria-selected={l.id === level.id} className={`tab${l.id === level.id ? ' active' : ''}`}
+    onClick={() => setParams({ level: l.id })}>{l.name}{l.id === user?.category && <span className="muted small"> (you)</span>}</button>
   return (
     <div className="page guide">
       <div className="page-head"><h1>Guide</h1><span className="muted small">a tutorial for each level: pick yours</span></div>
-      <nav className="tabs" role="tablist">
-        {levels.map(l => <button key={l.id} role="tab" aria-selected={l.id === level.id} className={`tab${l.id === level.id ? ' active' : ''}`}
-          onClick={() => setParams({ level: l.id })}>{l.name}</button>)}
+      <nav className="tabs guide-tabs" role="tablist" aria-label="Levels">
+        <span className="muted small guide-group">Position</span>{levels.filter(l => l.group === 'category').map(tab)}
+        <span className="muted small guide-group">In a project</span>{levels.filter(l => l.group === 'project').map(tab)}
+        {levels.some(l => l.group === 'server') && <span className="muted small guide-group">Running it</span>}{levels.filter(l => l.group === 'server').map(tab)}
       </nav>
-      <p className="note">{level.who}{level.id !== 'viewer' && level.id !== 'server' && ' Everything of the levels before applies too.'}</p>
+      <p className="note">{level.who}</p>
       {level.lessons.map((lesson, i) => (
         <section key={lesson.title} className="card guide-lesson">
           <h2>{i + 1}. {lesson.title}</h2>
-          <ol>{lesson.steps.map((s, j) => <li key={j}>{s}</li>)}</ol>
+          <ol>{lesson.steps.map((s, j) => <li key={j}>{isSkip(s) ? s.node : s}</li>)}</ol>
           {lesson.tip && <p className="muted small">💡 {lesson.tip}</p>}
         </section>
       ))}

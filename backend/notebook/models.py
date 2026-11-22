@@ -14,6 +14,20 @@ from django.conf import settings
 from django.db import models, transaction
 
 
+class ResearchGroup(models.Model):
+    """A research group of the lab (one PI's group, when several share the notebook): its people and projects. A PI or
+    postdoc of a group reads that group's projects (and those in no group), and a PI or lab manager of a group looks
+    after that group's accounts. With no groups at all, the whole lab is one."""
+    name = models.CharField(max_length=120, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name
+
+
 class Project(models.Model):
     code = models.CharField(max_length=12, unique=True, help_text='Short prefix of experiment codes, e.g. AB')
     name = models.CharField(max_length=200)
@@ -22,6 +36,8 @@ class Project(models.Model):
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
     archived = models.BooleanField(default=False)
+    group = models.ForeignKey(ResearchGroup, on_delete=models.SET_NULL, null=True, blank=True, related_name='projects',
+                              help_text='The research group it belongs to (that of whoever made it); empty: the whole lab')
 
     class Meta:
         ordering = ['code']
@@ -30,11 +46,14 @@ class Project(models.Model):
         return f'{self.code} - {self.name}'
 
     def role_of(self, user):
-        """'owner', 'member', 'viewer' or None. Lab administrators (is_staff) are owners of every project."""
+        """'owner', 'member', 'viewer' or None. Lab administrators (is_staff) are owners of every project; a PI reads
+        every project (a viewer where not a member)."""
         if user.is_staff:
             return Membership.OWNER
         m = self.memberships.filter(user=user).first()
-        return m.role if m else None
+        if m:
+            return m.role
+        return Membership.VIEWER if reads_all(user) and in_reach(user, self.group_id) else None
 
 
 class Membership(models.Model):
@@ -464,6 +483,107 @@ class LoginAttempt(models.Model):
 
     class Meta:
         ordering = ['-at']
+
+
+class Profile(models.Model):
+    """A person's position in the lab, in order of seniority: Admin (a lab administrator, is_staff) > PI > Lab manager >
+    Postdoc > Graduate > Technician > Undergraduate > Visitor. What each may do, on top of the project roles (owner /
+    member / viewer), is by right, below (a lab manager and a postdoc have different ones, not more and less):
+      read every project      PI, Postdoc (a viewer where not a member)
+      manage accounts         Admin (all); PI and Lab manager: the accounts of the positions below them (MANAGED)
+      the library             Admin, PI, Lab manager add and change documents
+      supervised              Undergraduate, Visitor: no projects of their own (a demo to practise on is fine), no share
+                              links or access keys; a signed entry counts as done once someone not supervised approves it
+    Graduate is what every account could do before positions (an account without a profile is one); Technician has the
+    same rights, named apart. Any account can be given an end date (`until`), meant for visitors: it stops logging in
+    after that day."""
+    PI, LAB_MANAGER, POSTDOC, GRADUATE, TECHNICIAN, UNDERGRADUATE, VISITOR = (
+        'pi', 'lab_manager', 'postdoc', 'graduate', 'technician', 'undergraduate', 'visitor')
+    CATEGORIES = [(PI, 'PI'), (LAB_MANAGER, 'Lab manager'), (POSTDOC, 'Postdoc'), (GRADUATE, 'Graduate'),
+                  (TECHNICIAN, 'Technician'), (UNDERGRADUATE, 'Undergraduate'), (VISITOR, 'Visitor')]
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='profile')
+    category = models.CharField(max_length=14, choices=CATEGORIES, default=GRADUATE)
+    until = models.DateField(null=True, blank=True, help_text='The last day the account may log in (visitors); empty: no end')
+    group = models.ForeignKey(ResearchGroup, on_delete=models.SET_NULL, null=True, blank=True, related_name='people')
+
+
+ADMIN = 'admin'
+ORDER = [ADMIN, *[c for c, _ in Profile.CATEGORIES]]                 # seniority, for lists
+CATEGORY_NAMES = {ADMIN: 'Admin', **dict(Profile.CATEGORIES)}
+READS_ALL = {Profile.PI, Profile.POSTDOC}
+MANAGERS = {ADMIN, Profile.PI, Profile.LAB_MANAGER}
+MANAGED = {Profile.POSTDOC, Profile.GRADUATE, Profile.TECHNICIAN, Profile.UNDERGRADUATE, Profile.VISITOR}   # by a PI or lab manager
+LIBRARY = {ADMIN, Profile.PI, Profile.LAB_MANAGER}
+SUPERVISED = {Profile.UNDERGRADUATE, Profile.VISITOR}
+
+
+def category_of(user):
+    """'admin', 'pi', 'lab_manager', 'postdoc', 'graduate', 'technician', 'undergraduate' or 'visitor' (None when not
+    logged in)."""
+    if user is None or not user.is_authenticated:
+        return None
+    if user.is_staff:
+        return ADMIN
+    try:
+        return user.profile.category
+    except Profile.DoesNotExist:
+        return Profile.GRADUATE
+
+
+def rank(user):
+    """Seniority: 8 Admin … 1 Visitor, 0 not logged in (for ordering; rights are by the sets above)."""
+    c = category_of(user)
+    return len(ORDER) - ORDER.index(c) if c in ORDER else 0
+
+
+def reads_all(user):
+    return category_of(user) in READS_ALL
+
+
+def supervised(user):
+    return category_of(user) in SUPERVISED
+
+
+def manages_accounts(user):
+    return category_of(user) in MANAGERS
+
+
+def keeps_library(user):
+    return category_of(user) in LIBRARY
+
+
+def group_of(user):
+    """The research group's id of a person (None: no group, the whole lab)."""
+    try:
+        return user.profile.group_id
+    except (Profile.DoesNotExist, AttributeError):
+        return None
+
+
+def in_reach(user, group_id):
+    """Whether something of this group is within a person's group: everything for someone in no group; for someone
+    in a group, that group's and what is in no group."""
+    mine = group_of(user)
+    return mine is None or group_id is None or group_id == mine
+
+
+def account_ended(user):
+    """Whether the account's end date has passed (it may not log in or use the notebook any more)."""
+    import datetime
+    try:
+        until = user.profile.until
+    except Profile.DoesNotExist:
+        return False
+    return until is not None and until < datetime.date.today()
+
+
+def set_category(user, category, until=False, group=False):
+    """Sets the position (and, when given, the end date: a date or None; the research group: a group, its id or None)."""
+    defaults = {'category': category, **({} if until is False else {'until': until})}
+    if group is not False:
+        defaults['group_id'] = group.pk if isinstance(group, ResearchGroup) else group
+    Profile.objects.update_or_create(user=user, defaults=defaults)
+    user._state.fields_cache.pop('profile', None)              # read it again next time
 
 
 class TwoFactor(models.Model):

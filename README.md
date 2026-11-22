@@ -13,6 +13,33 @@ the lab's own programs:
 
 - **Login** with accounts made by a lab administrator (Accounts page). Projects have **owners**, **members** (read and write)
   and **viewers** (read only).
+- **Positions** in the lab, in order of seniority: **Admin** > **PI** > **Lab manager** > **Postdoc** > **Graduate** >
+  **Technician** > **Undergraduate** > **Visitor**. On top of the project roles, by right:
+  - read every project: PI, Postdoc (as viewers where not members);
+  - manage accounts: Admin (all); PI and Lab manager the positions below them (new accounts, passwords, two-step,
+    blocks, end dates); making admins, PIs and lab managers and deactivating stay with admins;
+  - the library: Admin, PI, Lab manager add documents;
+  - supervised: Undergraduate and Visitor make no projects, share links or access keys, and a signed entry counts as
+    done once someone not supervised approves it (the project's members are told).
+  Graduate is the default and what every account could do before; Technician has the same rights. Any account can
+  have a **last day** (meant for visitors): after it the account cannot log in, its session ends and its keys stop.
+  Set on the Accounts page; the rules are in `backend/notebook/models.py` (Profile). The ❓ Guide has a tutorial for
+  each position and project role.
+- **Research groups** (Accounts, administrators): when several groups share the notebook, each person and project is
+  in one; a PI or postdoc in a group reads that group's projects (and those in no group), a PI or lab manager in a
+  group looks after that group's accounts (and those they make join it); new projects join their maker's group.
+  Without groups the whole lab is one.
+- **Supervision** (👥 in the top bar, PIs and postdocs): a card per person below you in your group: entries of the
+  last two weeks, entries to approve, drafts not signed after two weeks, samples without data, last activity, an end
+  date coming.
+- **Arriving and leaving**: a new account gets a welcome in its 🔔 pointing to its tutorial; a week before an
+  account's last day the person and those who look after their account get a 🔔 (checked at most once an hour, when
+  someone opens their 🔔); **Hand over** (Accounts) makes a colleague owner of the projects someone owns, before they
+  are deactivated.
+- **Thesis** (🎓 on the home page): your entries with a reaction from all your projects, put into chapters and
+  ordered, compounds numbered per chapter (1.1, 1.2) or through the thesis; one Word file with a title page, each
+  chapter's opening text and its compounds' schemes, reagents, procedures and characterisation, and the references
+  cited in those entries (ACS style, numbered as first cited). The plan is kept in the browser.
 - **Projects → entries** laid out as **pages of a lab notebook**: "＋ New entry for today" opens a page dated today
   ("Experiment of 19 Nov 2026", page number, author) with the usual sections (Aim, Materials and methods, Procedure
   and observations, Results, Conclusion). The **title can change at any time; the day never does**. The project's

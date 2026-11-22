@@ -21,7 +21,7 @@ from rest_framework.response import Response
 from . import archive as entry_archive, derived, files, instruments, reading, views_more
 from .textutil import plain_text, update_links
 from .instruments import lc, spectra
-from .models import (Addendum, Attachment, AuditEvent, Dataset, Experiment, ExperimentVersion, Membership, Project,
+from .models import (supervised, Addendum, Attachment, AuditEvent, Dataset, Experiment, ExperimentVersion, Membership, Project,
                      Sample, Template, audit, notify)
 from .permissions import ProjectRole, can_write, visible_projects
 from .serializers import (AddendumSerializer, AttachmentSerializer, AuditEventSerializer, DatasetListSerializer,
@@ -110,7 +110,11 @@ class ProjectViewSet(viewsets.ModelViewSet):
             experiment_count=Count('experiments', distinct=True), sample_count=Count('samples', distinct=True))
 
     def perform_create(self, serializer):
-        p = serializer.save(created_by=self.request.user)
+        if supervised(self.request.user):
+            raise PermissionDenied('Undergraduates and visitors work in projects others add them to '
+                                   '(a demo project to practise on is fine).')
+        from .models import group_of
+        p = serializer.save(created_by=self.request.user, group_id=group_of(self.request.user))   # the maker's research group
         Membership.objects.create(project=p, user=self.request.user, role=Membership.OWNER)
         audit(self.request.user, 'project created', project=p, code=p.code, name=p.name)
 
@@ -326,15 +330,20 @@ class ExperimentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins
         if exp.locked:
             raise ValidationError('Already signed.')
         check_password(request.user, request)
+        student = supervised(request.user)
         with transaction.atomic():
             exp.signed_by, exp.signed_at = request.user, timezone.now()
-            if exp.status != Experiment.DONE:
-                exp.status = Experiment.DONE
+            # an undergraduate's entry is done once approved (witnessed by a graduate student, a PI or an administrator)
+            want = Experiment.ONGOING if student else Experiment.DONE
+            if exp.status != want:
+                exp.status = want
             exp.save()
             v = exp.snapshot(request.user, ['signed']).version
             audit(request.user, 'signed', experiment=exp, version=v)
             digest = entry_archive.build(exp, request.data.get('scheme'))
             audit(request.user, 'archive made', experiment=exp, version=v, sha256=digest)
+        if student:
+            views_more.ask_approval(request, exp)
         return Response(ExperimentSerializer(exp, context={'request': request}).data)
 
     @action(detail=True, methods=['post'])
@@ -349,12 +358,19 @@ class ExperimentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins
             raise PermissionDenied('A witness is someone other than the author.')
         if exp.project.role_of(request.user) is None:
             raise PermissionDenied('Only project members can witness.')
+        approval = supervised(exp.created_by)
+        if approval and supervised(request.user):
+            raise PermissionDenied("An undergraduate's or visitor's entry is approved by a graduate student, a postdoc, a PI or an administrator.")
         check_password(request.user, request)
         exp.witnessed_by, exp.witnessed_at = request.user, timezone.now()
-        exp.save(update_fields=['witnessed_by', 'witnessed_at'])
-        audit(request.user, 'witnessed', experiment=exp)
+        fields = ['witnessed_by', 'witnessed_at']
+        if approval:
+            exp.status = Experiment.DONE
+            fields.append('status')
+        exp.save(update_fields=fields)
+        audit(request.user, 'approved' if approval else 'witnessed', experiment=exp)
         notify(exp.created_by, request.user, 'witnessed',
-               f'{request.user.get_full_name() or request.user.username} witnessed {exp.code} {exp.title}', exp)
+               f'{request.user.get_full_name() or request.user.username} {"approved" if approval else "witnessed"} {exp.code} {exp.title}', exp)
         return Response(ExperimentSerializer(exp, context={'request': request}).data)
 
     @action(detail=True, methods=['post'])

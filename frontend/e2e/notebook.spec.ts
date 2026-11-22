@@ -382,7 +382,7 @@ test("status: files unchanged, browser errors reported; what's new shown once", 
   await page.getByLabel('User name').fill('ana')
   await page.getByLabel('Password').fill(PW)
   await page.getByRole('button', { name: 'Log in' }).click()
-  await expect(page.locator('.whats-new')).toContainText('A guide for each level')
+  await expect(page.locator('.whats-new')).toContainText('Research groups, supervision, thesis builder')
   await page.locator('.whats-new').getByRole('button', { name: 'Got it' }).click()
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible()
@@ -395,20 +395,41 @@ test("status: files unchanged, browser errors reported; what's new shown once", 
   await expect(page.locator('section').filter({ hasText: 'Errors in browsers' })).toContainText('E2E test error')
 })
 
-test('the guide opens on your level; the server level is for administrators', async ({ page }) => {
+test('the guide opens on your category; the server level is for administrators', async ({ page }) => {
   await login(page, 'bruno')
   await page.getByRole('link', { name: 'Guide' }).click()
-  await expect(page.getByRole('tab', { name: 'Member', selected: true })).toBeVisible()
-  await expect(page.locator('.guide-lesson').first()).toContainText('Try a demo project')
+  await expect(page.getByRole('tab', { name: /^Graduate/, selected: true })).toBeVisible()      // accounts are Graduate unless set
+  await expect(page.locator('.guide-lesson').first()).toContainText('Approve this entry')
   await expect(page.getByRole('tab', { name: 'The server' })).toHaveCount(0)
+  await page.getByRole('tab', { name: /^Undergraduate/ }).click()
+  await expect(page.locator('main')).toContainText('awaiting approval')
+  await expect(page.locator('main')).not.toContainText('Send to the lab notebook')                // no access keys for them
   await page.getByRole('tab', { name: 'Project owner' }).click()
   await expect(page.locator('main')).toContainText('Members tab')
   await page.getByRole('button', { name: 'Log out' }).click()
   await login(page, 'ana')
   await page.goto('/guide')
-  await expect(page.getByRole('tab', { name: 'Lab administrator', selected: true })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Admin/, selected: true })).toBeVisible()
+  const tabs = await page.getByRole('tab').allTextContents()
+  expect(tabs.slice(0, 8).map(t => t.replace(' (you)', ''))).toEqual(['Admin', 'PI', 'Lab manager', 'Postdoc', 'Graduate', 'Technician', 'Undergraduate', 'Visitor'])
   await page.getByRole('tab', { name: 'The server' }).click()
   await expect(page.locator('main')).toContainText('docker compose build backend web')
+})
+
+test('thesis builder: entries into chapters, one Word file', async ({ page }) => {
+  await login(page, 'bruno')
+  await page.getByRole('button', { name: 'Try a demo project' }).click()
+  await expect(page.getByText(/Demo: methyl benzoate/).first()).toBeVisible()
+  await page.goto('/')
+  await page.getByRole('link', { name: '🎓 Thesis' }).click()
+  await page.getByLabel('Title', { exact: true }).fill('Esters for a thesis')
+  const pick = page.getByLabel(/^Chapter of /).first()
+  await pick.selectOption({ index: 1 })
+  await expect(page.locator('.thesis-chapter ol li')).toHaveCount(1)
+  await expect(page.locator('.thesis-chapter ol li .mono')).toHaveText('1.1')
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: '⤓ Word (.docx)' }).click()
+  expect((await download).suggestedFilename()).toBe('Esters for a thesis.docx')
 })
 
 test('green metrics, done before, compare, family, HPLC method, SI, plan board, bench mode', async ({ page }) => {

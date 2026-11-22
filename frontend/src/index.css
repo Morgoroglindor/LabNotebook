@@ -763,3 +763,19 @@ tr.picked td { background: var(--accent-soft); }
 .guide-lesson ol { margin: 0; padding-left: 1.3rem; }
 .guide-lesson li { margin: .3rem 0; line-height: 1.5; }
 .guide .tabs { flex-wrap: wrap; }
+.guide-tabs { align-items: center; }
+.guide-group { padding: 0 .3rem 0 .7rem; text-transform: uppercase; letter-spacing: .04em; font-size: .7rem; }
+.guide-group:first-child { padding-left: 0; }
+
+/* research groups (Accounts) */
+.groups-card { margin: 1rem 0; }
+.group-row { display: flex; align-items: center; gap: .5rem; padding: .35rem 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+
+/* supervision */
+.supervision { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: .8rem; }
+.super-card > div { margin: .25rem 0; }
+.super-head { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
+
+/* thesis builder */
+.thesis-chapter { border: 1px solid var(--border); border-radius: 6px; padding: .5rem .6rem; margin: .5rem 0; }
+.thesis-chapter textarea { width: 100%; margin: .35rem 0; }

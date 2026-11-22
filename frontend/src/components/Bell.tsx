@@ -22,8 +22,10 @@ export default function Bell() {
     load()
     if (n.experiment) navigate(`/e/${n.experiment}`)
     else if (n.kind === 'feedback') navigate('/feedback')
+    else if (n.kind === 'welcome') navigate('/guide')
+    else if (n.kind === 'ending' || n.kind === 'handover') navigate(n.kind === 'ending' && !n.text.startsWith('Your') ? '/accounts' : '/')
   }
-  const icon: Record<string, string> = { comment: '💬', mention: '@', witness: '👁', witnessed: '✍', feedback: '💬', 'feedback-done': '✓' }
+  const icon: Record<string, string> = { comment: '💬', mention: '@', witness: '👁', witnessed: '✍', feedback: '💬', 'feedback-done': '✓', welcome: '👋', ending: '⏳', handover: '🤝' }
   return (
     <div className="bell" ref={box}>
       <button className="icon" title="Notifications" onClick={() => { setOpen(o => !o); load() }}>🔔{data.unread > 0 && <span className="bell-count">{data.unread}</span>}</button>

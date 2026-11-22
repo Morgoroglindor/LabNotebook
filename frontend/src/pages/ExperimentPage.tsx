@@ -1,7 +1,7 @@
 import type { Editor, JSONContent } from '@tiptap/react'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { api, ApiError, canWrite, formatSize, formulaText, longDay, timeOf, type AuditEvent, type Dataset, type Experiment,
+import { api, ApiError, canWrite, supervised, formatSize, formulaText, longDay, timeOf, type AuditEvent, type Dataset, type Experiment,
   type Molecule, type Project, type Sample } from '../api'
 import { useAuth } from '../auth'
 import { ArchiveInfo, AskWitness, Comments, Connections, SaveTemplate } from '../components/EntrySide'
@@ -240,7 +240,7 @@ export default function ExperimentPage() {
               <Link className="button small" to={`/e/${exp.id}/bench`} title="Big buttons for the bench, on a phone: timers, checklist, photo, a quick note">📱 Bench</Link>
               <Link className="button small" to={`/compare-entries?a=${exp.id}${exp.repeat_of ? `&b=${exp.repeat_of}` : ''}`} title="Side by side with another entry (its repeat, another run): what differs">⇄ Compare</Link>
               <button className="small" onClick={() => setSharing(true)} title="A read-only link to this entry for someone without an account">🔗 Share</button>
-              {sharing && <SharePanel experimentId={exp.id} canShare={canWrite(project.my_role)} onClose={() => setSharing(false)} />}
+              {sharing && <SharePanel experimentId={exp.id} canShare={canWrite(project.my_role) && !supervised(user)} onClose={() => setSharing(false)} />}
             </div>
             {exp.locked && (
               <div className="lock-banner">✍ Signed by <b>{exp.signed_by?.name}</b> on {longDay(exp.signed_at!)} at {timeOf(exp.signed_at!)}:
@@ -414,7 +414,11 @@ function Signatures({ exp, me, canAct, onDone, flush, extra }: { exp: Experiment
   const [mode, setMode] = useState<'sign' | 'witness' | null>(null)
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
+  const { user } = useAuth()
   const author = exp.created_by.id === me
+  // an undergraduate's or visitor's signed entry is done once someone not supervised approves (witnesses) it
+  const approval = supervised(exp.created_by)
+  const mayWitness = canAct && (!approval || !supervised(user))
   async function submit(e: FormEvent) {
     e.preventDefault()
     setError('')
@@ -431,20 +435,24 @@ function Signatures({ exp, me, canAct, onDone, flush, extra }: { exp: Experiment
       <h3 className="rule-title">Signatures</h3>
       <div className="small sig-state">
         <div>{exp.signed_by ? <>✍ Signed by <b>{exp.signed_by.name}</b><br /><span className="muted">{longDay(exp.signed_at!)}, {timeOf(exp.signed_at!)}</span></> : <span className="muted">Not signed: the entry can still change.</span>}</div>
-        {exp.locked && <div style={{ marginTop: '.35rem' }}>{exp.witnessed_by ? <>👁 Witnessed by <b>{exp.witnessed_by.name}</b><br /><span className="muted">{longDay(exp.witnessed_at!)}, {timeOf(exp.witnessed_at!)}</span></> : <span className="muted">Not witnessed yet.</span>}</div>}
+        {exp.locked && <div style={{ marginTop: '.35rem' }}>{exp.witnessed_by ? <>{approval ? '✅ Approved' : '👁 Witnessed'} by <b>{exp.witnessed_by.name}</b><br /><span className="muted">{longDay(exp.witnessed_at!)}, {timeOf(exp.witnessed_at!)}</span></>
+          : approval ? <span className="chip bad" title="An undergraduate's or visitor's entry counts as done once a graduate student, postdoc, PI or administrator approves it">awaiting approval</span>
+          : <span className="muted">Not witnessed yet.</span>}</div>}
       </div>
       {!mode && !exp.locked && author && <button className="primary small" style={{ marginTop: '.5rem' }} onClick={() => setMode('sign')}>✍ Sign and close the page</button>}
-      {!mode && exp.locked && !exp.witnessed_by && !author && canAct && <button className="small" style={{ marginTop: '.5rem' }} onClick={() => setMode('witness')}>👁 Witness this entry</button>}
+      {!mode && exp.locked && !exp.witnessed_by && !author && mayWitness && <button className="small" style={{ marginTop: '.5rem' }} onClick={() => setMode('witness')}>
+        {approval ? '✅ Approve this entry' : '👁 Witness this entry'}</button>}
       {extra}
       {mode && (
         <form onSubmit={submit} className="sign-form">
           <p className="small" style={{ margin: '.4rem 0' }}>{mode === 'sign'
             ? 'Signing closes the page: the text, drawing and stoichiometry can no longer change. Later notes go in addenda.'
-            : 'You confirm you have read this signed entry.'}</p>
+              + (supervised(user) ? ' It counts as done once a graduate student, a postdoc, a PI or an administrator of the project approves it: they are told.' : '')
+            : approval ? `You approve this signed entry of ${exp.created_by.name} (${exp.created_by.category === 'visitor' ? 'a visitor' : 'an undergraduate'}): you have read it and it counts as done.` : 'You confirm you have read this signed entry.'}</p>
           <label>Your password<input type="password" autoFocus value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" /></label>
           {error && <p className="error small">{error}</p>}
           <div style={{ display: 'flex', gap: '.4rem', marginTop: '.4rem' }}>
-            <button className="primary small" type="submit" disabled={!password}>{mode === 'sign' ? 'Sign' : 'Witness'}</button>
+            <button className="primary small" type="submit" disabled={!password}>{mode === 'sign' ? 'Sign' : approval ? 'Approve' : 'Witness'}</button>
             <button className="small ghost" type="button" onClick={() => { setMode(null); setError('') }}>Cancel</button>
           </div>
         </form>

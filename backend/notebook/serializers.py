@@ -9,13 +9,18 @@ User = get_user_model()
 
 class UserSerializer(serializers.ModelSerializer):
     name = serializers.SerializerMethodField()
+    category = serializers.SerializerMethodField()
 
     class Meta:
         model = User
-        fields = ['id', 'username', 'name', 'is_staff']
+        fields = ['id', 'username', 'name', 'is_staff', 'category']
 
     def get_name(self, u):
         return u.get_full_name() or u.username
+
+    def get_category(self, u):
+        from .models import category_of
+        return category_of(u)
 
 
 class MembershipSerializer(serializers.ModelSerializer):
@@ -29,14 +34,15 @@ class MembershipSerializer(serializers.ModelSerializer):
 
 class ProjectSerializer(serializers.ModelSerializer):
     my_role = serializers.SerializerMethodField()
+    group_name = serializers.CharField(source='group.name', read_only=True, default=None)
     experiment_count = serializers.IntegerField(read_only=True, default=0)
     sample_count = serializers.IntegerField(read_only=True, default=0)
 
     class Meta:
         model = Project
         fields = ['id', 'code', 'name', 'description', 'archived', 'created_at', 'my_role', 'experiment_count',
-                  'sample_count']
-        read_only_fields = ['created_at']
+                  'sample_count', 'group', 'group_name']
+        read_only_fields = ['created_at', 'group']
 
     def get_my_role(self, p):
         return p.role_of(self.context['request'].user)

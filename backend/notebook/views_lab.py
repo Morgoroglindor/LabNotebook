@@ -54,6 +54,9 @@ class KeyViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     def create(self, request):
         if request.auth is not None:                              # a key does not make keys
             raise PermissionDenied('Make keys on the notebook page, logged in.')
+        from .models import supervised
+        if supervised(request.user):
+            raise PermissionDenied('Undergraduates and visitors do not connect the desktop programs: upload files on the sample page.')
         name = (request.data.get('name') or '').strip()
         if not name:
             raise ValidationError({'name': 'Say where the key is used (e.g. "HPLC PC").'})

@@ -229,6 +229,9 @@ def share(request, pk):
     e = _entry_for(request, pk)
     if not can_write(request.user, e.project):
         raise PermissionDenied('Only members who write in the project can share its entries.')
+    from .models import supervised
+    if supervised(request.user):
+        raise PermissionDenied('Undergraduates and visitors do not make share links: ask a graduate student or a PI of the project.')
     try:
         days = int(request.data.get('days') or 7)
     except (TypeError, ValueError):

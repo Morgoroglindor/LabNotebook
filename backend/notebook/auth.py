@@ -34,6 +34,11 @@ class ApiKeyAuthentication(authentication.BaseAuthentication):
                                                          revoked_at__isnull=True).first()
         if k is None or not k.user.is_active:
             raise exceptions.AuthenticationFailed('Unknown or revoked access key.')
+        from .models import account_ended, supervised
+        if supervised(k.user):                                          # made before the account became one
+            raise exceptions.AuthenticationFailed('Undergraduate and visitor accounts do not use access keys.')
+        if account_ended(k.user):
+            raise exceptions.AuthenticationFailed('This account has reached its end date.')
         if k.expires_at and k.expires_at <= timezone.now():
             raise exceptions.AuthenticationFailed('This access key has expired: make a new one on the notebook (your account page).')
         ApiKey.objects.filter(pk=k.pk).update(last_used_at=timezone.now())

@@ -7,6 +7,20 @@ import { useTitle } from './identity'
 export interface Release { id: number; date: string; title: string; items: string[] }
 
 export const RELEASES: Release[] = [
+  { id: 11, date: '2026-11-22', title: 'Research groups, supervision, thesis builder', items: [
+    '🎓 Thesis on the home page: your entries in chapters, as one Word file with a title page, each compound’s procedure and characterisation, and the references.',
+    '👥 Supervision (PIs and postdocs): what each person below you did lately and what waits for you.',
+    'Research groups for labs that share the notebook; Hand over for someone leaving; a reminder a week before an account’s last day.',
+  ] },
+  { id: 10, date: '2026-11-22', title: 'More positions: lab manager, postdoc, technician, visitor', items: [
+    'Lab managers look after the accounts below theirs and the library; postdocs read every project and approve students’ entries; technicians have a graduate student’s rights.',
+    'Visitors work like undergraduates (their entries are approved), and their account can have a last day, after which it stops logging in.',
+  ] },
+  { id: 9, date: '2026-11-22', title: 'Categories: Admin, PI, Graduate, Undergraduate', items: [
+    'Each account has a category, each able to do less than the one above. Everyone starts as Graduate: what you could do before.',
+    'PIs read every project, approve entries, look after the students’ accounts and add to the library. Undergraduates’ signed entries count as done once a graduate student or PI approves them.',
+    '❓ Guide: a tutorial for each category.',
+  ] },
   { id: 8, date: '2026-11-22', title: 'A guide for each level', items: [
     '❓ in the top bar: a step-by-step tutorial for viewers, members, project owners and lab administrators. It opens on yours.',
   ] },

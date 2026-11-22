@@ -257,8 +257,9 @@ class KnowledgeSerializer(serializers.ModelSerializer):
 
 
 def _admin(request):
-    if not request.user.is_staff or request.auth is not None:
-        raise PermissionDenied('Lab administrators add and change library documents.')
+    from .models import keeps_library
+    if not keeps_library(request.user) or request.auth is not None:
+        raise PermissionDenied('PIs, lab managers and administrators add and change library documents.')
 
 
 class KnowledgeViewSet(viewsets.ModelViewSet):
@@ -503,6 +504,7 @@ def ask(request):
 
 @api_view(['GET'])
 def settings_view(request):
+    from .models import keeps_library
     from .pdf_markdown import ocr_available
     return Response(dict(ai=ai_on(), provider=provider() if ai_on() else None, model=model_name() if ai_on() else None,
-                         admin=request.user.is_staff, ocr=ocr_available()))
+                         admin=keeps_library(request.user), ocr=ocr_available()))
