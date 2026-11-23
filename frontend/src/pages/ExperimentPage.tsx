@@ -58,6 +58,9 @@ export default function ExperimentPage() {
   const [save, setSave] = useState<SaveState>('saved')
   const [saveError, setSaveError] = useState('')
   const [molecules, setMolecules] = useState<Molecule[]>([])
+  // Kekulex shown or hidden: the person's choice, kept in their browser for every entry
+  const [drawShown, setDrawShown] = useState(() => localStorage.getItem('nb-kekulex-shown') !== '0')
+  const showDrawing = (on: boolean) => { setDrawShown(on); localStorage.setItem('nb-kekulex-shown', on ? '1' : '0') }
   const [newSample, setNewSample] = useState<{ name: string; molecule?: Molecule } | null>(null)
   const [showHistory, setShowHistory] = useState(false)
   const [editor, setEditor] = useState<Editor | null>(null)
@@ -276,8 +279,13 @@ export default function ExperimentPage() {
 
           {!(exp.locked && !exp.drawing) && <section className="sheet-section">
             <div className="section-head"><h2 className="rule-title">Structures and reaction</h2>
-              <span className="muted small">Kekulex · draw, paste SMILES / MOL, or look up a name from its ☰ menu</span></div>
-            <KekulexFrame key={`k${editorKey}-${drawingKey}`} drawing={exp.drawing} readOnly={!write} height={420}
+              <span className="muted small">{drawShown ? 'Kekulex · draw, paste SMILES / MOL, or look up a name from its ☰ menu · drag the corner to resize' : ''}</span>
+              <button className="small ghost" onClick={() => showDrawing(!drawShown)} title={drawShown ? 'Hide the drawing (it stays saved)' : 'Show the drawing'}>
+                {drawShown ? '▾ Hide' : '▸ Show'}</button></div>
+            {!drawShown && <div className="kekulex-hidden muted small">
+              <span>Kekulex is hidden{exp.drawing ? ': the drawing is kept.' : '.'}</span>
+              <button className="small" onClick={() => showDrawing(true)}>Show the drawing</button></div>}
+            {drawShown && <KekulexFrame key={`k${editorKey}-${drawingKey}`} drawing={exp.drawing} readOnly={!write} height={620} sizeKey="entry"
               onMolecules={mols => {
                 setMolecules(mols)
                 // entries drawn before roles were kept: store them quietly (no new version) so lineage finds them
@@ -286,13 +294,13 @@ export default function ExperimentPage() {
                 setMolecules(mols)
                 change({ drawing: sed, smiles: mols.map(m => m.smiles).join('.'), inchikeys: mols.map(m => m.inchikey).filter(Boolean).join(' '),
                   molecules: storeMolecules(mols) })
-              }} />
-            {molecules.length > 0 && (
+              }} />}
+            {(drawShown ? molecules : (exp.molecules || []) as unknown as Molecule[]).length > 0 && (
               <table className="list compact molecules">
                 <thead><tr><th>Molecule</th><th>Role</th><th style={{ textAlign: 'right' }}>MW</th><th style={{ textAlign: 'right' }}>Exact mass</th><th>SMILES</th><th /></tr></thead>
-                <tbody>{molecules.map((m, i) => (
+                <tbody>{(drawShown ? molecules : (exp.molecules || []) as unknown as Molecule[]).map((m, i) => (
                   <tr key={i}><td><b>{formulaText(m.formula)}</b></td><td className="muted">{m.role || '–'}</td><td style={{ textAlign: 'right' }}>{m.mw?.toFixed(2)}</td>
-                    <td style={{ textAlign: 'right' }}>{m.exact.toFixed(4)}</td><td className="mono small">{m.smiles}</td>
+                    <td style={{ textAlign: 'right' }}>{m.exact?.toFixed(4) ?? '–'}</td><td className="mono small">{m.smiles}</td>
                     <td style={{ textAlign: 'right' }}>{canWrite(project.my_role) && <button className="small" onClick={() => setNewSample({ name: m.formula, molecule: m })}>Make sample</button>}</td></tr>
                 ))}</tbody>
               </table>

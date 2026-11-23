@@ -81,7 +81,7 @@ export function SetStructure({ name, initial = '', onDone }: { name: string; ini
         {error && <span className="error small">{error}</span>}
       </div>
       {drawing !== undefined && <>
-        <KekulexFrame drawing={drawing} height={380} onChange={(_sed, molecules) => {
+        <KekulexFrame drawing={drawing} height={520} sizeKey="library" onChange={(_sed, molecules) => {
           const drawn = molecules.filter(m => m.smiles)
           if (drawn.length === 1) { setText(drawn[0].smiles); setError('') }
           else if (drawn.length > 1) setError('Draw one compound only: its structure is what the name means.')

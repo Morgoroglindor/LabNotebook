@@ -792,3 +792,10 @@ tr.picked td { background: var(--accent-soft); }
 .set-structure { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; margin: .3rem 0; }
 .set-structure-box { display: grid; gap: .4rem; margin: .4rem 0; }
 .lib-structures .rule-title { display: flex; align-items: baseline; gap: .5rem; }
+/* Kekulex: drag its bottom-right corner taller or shorter (kept for next time); ⛶ full screen */
+.kekulex.resizable { resize: vertical; }
+.kekulex.full { border-radius: 0; border: 0; height: 100vh !important; max-height: none; resize: none; }
+.kekulex-full { position: absolute; right: 8px; top: 50px; z-index: 2; width: 30px; height: 30px; padding: 0; border-radius: 6px;
+  background: #ffffffd9; color: #14213d; border: 1px solid #d0d6de; font-size: 19px; line-height: 1; opacity: .8; }
+.kekulex-full:hover { opacity: 1; }
+.kekulex-hidden { display: flex; align-items: center; gap: .6rem; padding: .55rem .8rem; border: 1px dashed var(--border); border-radius: 7px; }
