@@ -7,6 +7,10 @@ import { useTitle } from './identity'
 export interface Release { id: number; date: string; title: string; items: string[] }
 
 export const RELEASES: Release[] = [
+  { id: 15, date: '2026-11-23', title: 'Projects shared from the start; project libraries for everyone in them', items: [
+    '＋ New project → Shared with: two graduate students (or more) in one project from the start, as co-owners or members.',
+    '📚 Graduate students, postdocs and technicians add papers and procedures to the library of a project they write in; the whole lab’s library stays with PIs and lab managers.',
+  ] },
   { id: 14, date: '2026-11-23', title: 'Structures for every name in the library', items: [
     '⌬ Structures in the Library: give a compound whose name is not systematic (betalamic acid, BeetBlue) its structure once, and every procedure naming it can draw its reaction.',
     'Suggestions to check: structures read from a paper’s figures (a product checked against its HRMS, or against what its reactants make) or found in PubChem, each accepted or turned down by a PI or lab manager.',

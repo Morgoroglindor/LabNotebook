@@ -103,7 +103,7 @@ const OWNER: Level = {
       { title: 'Set up a project', steps: [
         <><b>＋ New project</b> on the home page: a code (it starts every entry and sample code, e.g. BT) and a name. You are its owner.</>,
         <>Rename it or write its description on the project page (the code stays: it is in every entry).</>,
-        <><b>Members</b> tab: add people by user name as <b>owner</b>, <b>member</b> (reads and writes) or <b>viewer</b> (reads only). Someone without an account: ask a lab administrator.</>,
+        <><b>Members</b> tab: add people by user name as <b>owner</b>, <b>member</b> (reads and writes) or <b>viewer</b> (reads only); two graduate students can own one project together. When you make a project, <b>Shared with</b> adds them at once. Someone without an account: ask a lab administrator.</>,
         <><b>Templates</b> tab, or "save as template" on an entry: the project's usual entries (a standard workup, a method).</>,
         <><b>HPLC methods</b> tab: write each method once (column, eluents, gradient, flow, detection); runs then pick it, and comparing runs of different methods warns.</>,
       ] },
@@ -213,7 +213,8 @@ const GRADUATE: Level = {
   group: 'category', id: 'graduate', name: 'Graduate', who: 'Below Postdoc: a graduate student (master\'s or PhD). You run your own projects, do the daily work, and approve the entries of the undergraduates and visitors in your projects.',
   lessons: [
     { title: 'What a graduate student can do', steps: [
-      <>Everything of the daily work below, and your own projects: <b>＋ New project</b> on the home page (see Project owner for setting one up and adding people).</>,
+      <>Everything of the daily work below, and your own projects: <b>＋ New project</b> on the home page (see Project owner for setting one up and adding people). Working on a project with another graduate student: pick them under <b>Shared with</b> when you make it (as co-owners or members), or add them later on its <b>Members</b> tab.</>,
+      <>Add papers, theses and procedures to the library of a project you write in: 📚 <Link to="/library">Library</Link> → <b>＋ Add a document</b>; its members see them, and you can read them again or remove them. The whole lab's library is kept by PIs and lab managers.</>,
       <>Approve the entries of the undergraduates and visitors in your projects: on their signed entry, <b>✅ Approve this entry</b> with your password (🔔 tells you when one is waiting). Until then it shows "awaiting approval".</>,
       <>Share links for people outside the notebook, and access keys for the desktop programs.</>,
     ] },

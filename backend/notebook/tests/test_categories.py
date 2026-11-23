@@ -314,3 +314,40 @@ def test_library_procedures_into_entries_and_group_libraries(lab):
     outsider = User.objects.get(pk=outsider.id)
     assert 'Group SOP' not in [x['title'] for x in client(outsider).get('/api/knowledge/').data]
     assert 'Old esters' in [x['title'] for x in client(outsider).get('/api/knowledge/').data]          # the whole lab's
+
+
+def test_two_graduates_share_a_project_and_its_library(lab):
+    _, pi, gil, under, project = lab
+    gil = User.objects.get(pk=gil.pk)
+    gaby = person('gaby', Profile.GRADUATE)
+    g, b = client(gil), client(gaby)
+    assert b.get(f"/api/projects/{project['id']}/").status_code == 404                     # not hers yet
+    assert g.post(f"/api/projects/{project['id']}/members/", {'username': 'gaby', 'role': 'owner'}, format='json').status_code == 201
+    assert b.get(f"/api/projects/{project['id']}/").data['my_role'] == 'owner'
+    e1 = g.post('/api/experiments/', {'project': project['id'], 'title': 'Gil writes'}, format='json')
+    e2 = b.post('/api/experiments/', {'project': project['id'], 'title': 'Gaby writes'}, format='json')
+    assert e1.status_code == e2.status_code == 201
+    # both add to the project's library; not to the whole lab's; the undergraduate member reads only
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    up = lambda c, **extra: c.post('/api/knowledge/', {'file': SimpleUploadedFile('n.txt', b'Our column notes.', content_type='text/plain'),
+                                                        'title': 'Notes', **extra}, format='multipart')
+    doc = up(b, project=project['id'])
+    assert doc.status_code == 201 and doc.data['project'] == project['id'] and doc.data['can_change']
+    assert up(b).status_code == 403                                                      # the whole lab's library
+    assert up(client(under), project=project['id']).status_code == 403                    # supervised: reads only
+    assert b.get('/api/knowledge/settings/').data['adds'] and not client(under).get('/api/knowledge/settings/').data['adds']
+    other = person('otto', Profile.GRADUATE)
+    assert up(client(other), project=project['id']).status_code == 403                    # not in the project
+    # the co-owner manages the project's documents; a member removes only her own
+    assert g.delete(f"/api/knowledge/{doc.data['id']}/").status_code == 204
+
+
+def test_a_project_shared_from_the_start(lab):
+    _, pi, gil, under, _project = lab
+    gaby = person('gaby', Profile.GRADUATE)
+    p = client(gil).post('/api/projects/', {'code': 'SH', 'name': 'Shared', 'shared_with': ['gaby', 'ugo', 'nobody'],
+                                            'shared_role': 'owner'}, format='json')
+    assert p.status_code == 201
+    roles = {m['user']['username']: m['role'] for m in client(gil).get(f"/api/projects/{p.data['id']}/members/").data}
+    assert roles == {'gil': 'owner', 'gaby': 'owner', 'ugo': 'member'}          # an undergraduate is no co-owner
+    assert client(gaby).post('/api/experiments/', {'project': p.data['id'], 'title': 'Mine too'}, format='json').status_code == 201

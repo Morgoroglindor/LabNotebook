@@ -117,6 +117,15 @@ class ProjectViewSet(viewsets.ModelViewSet):
         p = serializer.save(created_by=self.request.user, group_id=group_of(self.request.user))   # the maker's research group
         Membership.objects.create(project=p, user=self.request.user, role=Membership.OWNER)
         audit(self.request.user, 'project created', project=p, code=p.code, name=p.name)
+        # shared from the start: two graduate students (or more) in one project, as co-owners or members
+        role = self.request.data.get('shared_role') or Membership.OWNER
+        if role not in (Membership.OWNER, Membership.MEMBER, Membership.VIEWER):
+            role = Membership.MEMBER
+        names = self.request.data.get('shared_with') or []
+        for other in User.objects.filter(username__in=[n for n in names if isinstance(n, str)][:30], is_active=True).exclude(pk=self.request.user.pk):
+            theirs = Membership.MEMBER if role == Membership.OWNER and supervised(other) else role   # a student is no co-owner
+            Membership.objects.get_or_create(project=p, user=other, defaults={'role': theirs})
+            audit(self.request.user, 'member added', project=p, member=other.username, role=theirs)
 
     def perform_update(self, serializer):
         before = {f: getattr(serializer.instance, f) for f in ('name', 'description', 'archived')}

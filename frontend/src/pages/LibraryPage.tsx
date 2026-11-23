@@ -11,13 +11,13 @@ import { LibraryStructures } from './LibraryStructures'
 
 interface Compound { name: string; role: string; smiles: string; inchikey?: string }
 interface Procedure { title: string; text: string; conditions: string; yield: string; compounds: Compound[]; checked?: boolean }
-export interface KDoc { id: number; project: number | null; project_code: string | null; title: string; kind: string; kind_label: string; authors: string
+export interface KDoc { id: number; can_change: boolean; project: number | null; project_code: string | null; title: string; kind: string; kind_label: string; authors: string
   group: number | null; group_name: string | null; year: number | null; doi: string; original_name: string; size: number; summary: string; extracted: { procedures?: Procedure[]; keywords?: string[]; figures?: FiguresRead }
   status: string; error: string; analysed_by: string; analysed_at: string | null; uploaded_by: User; uploaded_at: string; has_text: boolean; ocr_pages: number }
 /** What reading a document's figures found (see ⌬ Structures). */
 interface FiguresRead { reading?: boolean; names?: number; drawings?: number; suggested?: string[]; not_found?: Record<string, string>; error?: string }
 
-interface Settings { ai: boolean; provider: 'local' | 'anthropic' | null; model: string | null; admin: boolean; ocr: boolean; pubchem: boolean; figures: boolean }
+interface Settings { ai: boolean; provider: 'local' | 'anthropic' | null; model: string | null; admin: boolean; ocr: boolean; pubchem: boolean; figures: boolean; adds: boolean }
 const SCANS = ['.pdf', '.png', '.jpg', '.jpeg', '.tif', '.tiff']
 
 const KINDS: [string, string][] = [['paper', 'Paper'], ['thesis', 'Thesis or chapter'], ['procedure', 'Procedure'], ['notes', 'Notes'], ['other', 'Other']]
@@ -43,7 +43,7 @@ export default function LibraryPage() {
   return (
     <div className="page">
       <div className="page-head"><h1>Library</h1><span className="muted small">the lab's past papers, theses and procedures</span>
-        <span className="spacer" />{settings.admin && <button className="small primary" onClick={() => setAdding(!adding)}>＋ Add a document</button>}</div>
+        <span className="spacer" />{(settings.admin || settings.adds) && <button className="small primary" onClick={() => setAdding(!adding)}>＋ Add a document</button>}</div>
       {settings.ai ? (settings.provider === 'local'
         ? <p className="note small">✦ AI assistant on: {settings.model}, an open model running on the notebook's own server. Documents and questions never leave it.
           A long document takes a few minutes to read.</p>
@@ -51,7 +51,7 @@ export default function LibraryPage() {
           Anthropic's API to be read (billed per document and question; see the README).</p>)
         : settings.admin && <p className="muted small">The AI assistant is off: documents are searched and linked by their words. To let a model read them
           (procedures and compounds) and answer questions, set AI_ASSISTANT=on in the server's .env: it runs on the server itself (see the README).</p>}
-      {adding && <AddForm ai={settings.ai} onDone={() => { setAdding(false); load() }} />}
+      {adding && <AddForm ai={settings.ai} keeper={settings.admin} onDone={() => { setAdding(false); load() }} />}
       {settings.ai && <Ask />}
       <LibraryStructures admin={settings.admin} version={version} />
       <form className="row-form" onSubmit={e => { e.preventDefault(); const v = new FormData(e.currentTarget).get('q') as string; setParams(v ? { q: v } : {}) }}>
@@ -69,14 +69,22 @@ export default function LibraryPage() {
   )
 }
 
-function AddForm({ ai, onDone }: { ai: boolean; onDone: () => void }) {
+/** A document added to the library. Those who keep it (PIs, lab managers, administrators) add for the whole lab, a
+ *  group or a project; anyone else who writes in a project adds to that project's library only. */
+function AddForm({ ai, keeper, onDone }: { ai: boolean; keeper: boolean; onDone: () => void }) {
   const { user } = useAuth()
   const file = useRef<HTMLInputElement>(null)
   const [f, setF] = useState({ title: '', kind: 'paper', authors: '', year: '', doi: '', project: '', analyse: ai })
   const [projects, setProjects] = useState<Project[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  useEffect(() => { api.get<Project[]>('projects/?all=1').then(setProjects) }, [])
+  useEffect(() => {
+    api.get<Project[]>(keeper ? 'projects/?all=1' : 'projects/').then(ps => {
+      const mine = keeper ? ps : ps.filter(p => p.my_role === 'owner' || p.my_role === 'member')
+      setProjects(mine)
+      if (!keeper && mine[0]) setF(prev => ({ ...prev, project: String(mine[0].id) }))
+    })
+  }, [keeper])
   async function save(e: FormEvent) {
     e.preventDefault(); setBusy(true); setError('')
     try {
@@ -101,8 +109,9 @@ function AddForm({ ai, onDone }: { ai: boolean; onDone: () => void }) {
         <label>DOI<input value={f.doi} onChange={e => set('doi', e.target.value)} /></label>
       </div>
       <label>Who may see it<select value={f.project} onChange={e => set('project', e.target.value)}>
-        <option value="">the whole lab</option>{user?.group_name && <option value="group">the {user.group_name} (its library)</option>}
+        {keeper && <><option value="">the whole lab</option>{user?.group_name && <option value="group">the {user.group_name} (its library)</option>}</>}
         {projects.map(p => <option key={p.id} value={p.id}>members of {p.code} only</option>)}</select></label>
+      {!keeper && <p className="muted small">You add to the library of a project you write in; its members see it. The whole lab’s library is kept by PIs and lab managers.</p>}
       {ai && <label className="inline check"><input type="checkbox" checked={f.analyse} onChange={e => set('analyse', e.target.checked)} /> Let the AI read it
         (lists its procedures and compounds)</label>}
       {error && <p className="error small">{error}</p>}
@@ -132,9 +141,9 @@ function DocDetail({ d, settings, onChanged }: { d: KDoc; settings: Settings; on
       <div className="row-actions">
         {d.original_name && <a className="button small" href={`/api/knowledge/${d.id}/file/`}>⤓ {d.original_name} ({formatSize(d.size)})</a>}
         {d.doi && <a className="button small ghost" href={`https://doi.org/${d.doi}`} target="_blank" rel="noreferrer">doi:{d.doi}</a>}
-        {settings.admin && settings.ai && d.status !== 'analysing' && <button className="small" onClick={async () => { track('library analyse'); await api.post(`knowledge/${d.id}/analyse/`, {}); onChanged() }}>
+        {d.can_change && settings.ai && d.status !== 'analysing' && <button className="small" onClick={async () => { track('library analyse'); await api.post(`knowledge/${d.id}/analyse/`, {}); onChanged() }}>
           ✦ {d.analysed_at ? 'Read again with the AI' : 'Let the AI read it'}</button>}
-        {settings.admin && settings.ocr && d.original_name && SCANS.some(x => d.original_name.toLowerCase().endsWith(x))
+        {d.can_change && settings.ocr && d.original_name && SCANS.some(x => d.original_name.toLowerCase().endsWith(x))
           && d.status !== 'reading' && d.status !== 'analysing' && <button className="small" title="Read the pages that are pictures (scans) by OCR"
             onClick={async () => { track('library ocr'); await api.post(`knowledge/${d.id}/ocr/`, {}); onChanged() }}>
           🔍 {d.ocr_pages ? 'Read the scanned pages again' : 'Read scanned pages'}</button>}
@@ -142,7 +151,7 @@ function DocDetail({ d, settings, onChanged }: { d: KDoc; settings: Settings; on
           title="Read the structures drawn in its figures, for its compounds without one: suggestions to check, under ⌬ Structures"
           onClick={async () => { track('library read figures'); await api.post(`knowledge/structures/figures/${d.id}/`, {}); alert('Reading its figures: the structures found appear under ⌬ Structures as suggestions, in a few minutes.') }}>
           ⌬ Read structures from its figures</button> : null}
-        {settings.admin && <button className="small ghost" onClick={async () => { if (confirm(`Remove “${d.title}” from the library?`)) { await api.del(`knowledge/${d.id}/`); onChanged() } }}>Remove</button>}
+        {d.can_change && <button className="small ghost" onClick={async () => { if (confirm(`Remove “${d.title}” from the library?`)) { await api.del(`knowledge/${d.id}/`); onChanged() } }}>Remove</button>}
         <span className="muted small">added by {d.uploaded_by.name}, {formatDate(d.uploaded_at)}{d.analysed_at && ` · read by ${d.analysed_by} ${formatDate(d.analysed_at)}`}</span>
       </div>
       {d.ocr_pages > 0 && <p className="note small">🔍 The text of {d.ocr_pages === 1 ? 'one page' : `${d.ocr_pages} pages`} was read from a scan (OCR): words are

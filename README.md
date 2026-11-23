@@ -213,7 +213,8 @@ the lab's own programs:
   photo, a quick note with the time. **Dictation** (🎤, off until turned on in Your account): the browser's own speech
   recognition, which sends the sound to its maker (Google, Apple); the notebook only gets the text.
 - **Library** (📚 in the top bar): the lab's past papers, theses, procedures and notes, added by PIs, lab managers
-  and administrators (PDF, Word, text or scans; for the whole lab, one research group — its group library — or one
+  and administrators (and, to a project's own library, by the graduate students, postdocs and technicians who write in
+  that project) (PDF, Word, text or scans; for the whole lab, one research group — its group library — or one
   project's members). A procedure read from a document goes into the notebook: **＋ New entry from this** (a page of
   today with the procedure quoted in its Procedure section, and where it comes from), or, on an entry, **📚
   Procedures from the library** (those about its compounds, or found by words), inserted where the cursor is. When its

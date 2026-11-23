@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { api, supervised, type Project } from '../api'
+import { api, CATEGORY_NAME, supervised, type Project, type User } from '../api'
 import { useTitle } from '../identity'
 import { useAuth } from '../auth'
 import WeekCard from '../components/WeekCard'
@@ -14,6 +14,10 @@ export default function ProjectsPage() {
   const [error, setError] = useState('')
   const [demoBusy, setDemoBusy] = useState(false)
   const navigate = useNavigate()
+  const [people, setPeople] = useState<User[]>([])          // colleagues to share a new project with
+  const [shared, setShared] = useState<string[]>([])
+  const [sharedRole, setSharedRole] = useState<'owner' | 'member'>('owner')
+  useEffect(() => { if (showNew && !people.length) api.get<User[]>('users/').then(setPeople).catch(() => setPeople([])) }, [showNew])   // eslint-disable-line react-hooks/exhaustive-deps
 
   useTitle('Projects')
   const load = () => api.get<Project[]>('projects/').then(setProjects).catch(e => setError(e.message))
@@ -23,8 +27,8 @@ export default function ProjectsPage() {
     e.preventDefault()
     setError('')
     try {
-      await api.post('projects/', { code, name })
-      setCode(''); setName(''); setShowNew(false)
+      await api.post('projects/', { code, name, shared_with: shared, shared_role: sharedRole })
+      setCode(''); setName(''); setShared([]); setShowNew(false)
       load()
     } catch (err) { setError((err as Error).message) }
   }
@@ -49,7 +53,19 @@ export default function ProjectsPage() {
         <form className="card row-form" onSubmit={create}>
           <label>Code<input value={code} onChange={e => setCode(e.target.value.toUpperCase())} placeholder="AB" maxLength={12} /></label>
           <label className="grow">Name<input value={name} onChange={e => setName(e.target.value)} placeholder="Betalain synthesis" /></label>
+          <label>Shared with
+            <select value="" onChange={e => e.target.value && setShared([...shared, e.target.value])} aria-label="Share the new project with">
+              <option value="">add a colleague…</option>
+              {people.filter(p => p.username !== user?.username && !shared.includes(p.username))
+                .map(p => <option key={p.id} value={p.username}>{p.name || p.username}{p.category ? ` · ${CATEGORY_NAME[p.category]}` : ''}</option>)}
+            </select></label>
+          {shared.length > 0 && <label>as<select value={sharedRole} onChange={e => setSharedRole(e.target.value as 'owner' | 'member')}>
+            <option value="owner">co-owners</option><option value="member">members</option></select></label>}
           <button type="submit" className="primary" disabled={!code || !name}>Create</button>
+          {shared.length > 0 && <div className="row-actions" style={{ flexBasis: '100%' }}>{shared.map(u => (
+            <span key={u} className="chip">{people.find(p => p.username === u)?.name || u}
+              <button type="button" className="link" aria-label={`Do not share with ${u}`} onClick={() => setShared(shared.filter(x => x !== u))}> ✕</button></span>))}
+            <span className="muted small">They see the project and write in it{sharedRole === 'owner' ? ', and can add others' : ''}; more people can be added later under Members.</span></div>}
         </form>
       )}
       {error && <p className="error">{error}</p>}

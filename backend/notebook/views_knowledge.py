@@ -279,12 +279,13 @@ class KnowledgeSerializer(serializers.ModelSerializer):
     uploaded_by = UserSerializer(read_only=True)
     project_code = serializers.CharField(source='project.code', read_only=True, default=None)
     group_name = serializers.CharField(source='group.name', read_only=True, default=None)
+    can_change = serializers.SerializerMethodField()
     kind_label = serializers.CharField(source='get_kind_display', read_only=True)
     has_text = serializers.SerializerMethodField()
 
     class Meta:
         model = KnowledgeDoc
-        fields = ['id', 'project', 'project_code', 'group', 'group_name', 'title', 'kind', 'kind_label', 'authors', 'year', 'doi', 'original_name',
+        fields = ['id', 'can_change', 'project', 'project_code', 'group', 'group_name', 'title', 'kind', 'kind_label', 'authors', 'year', 'doi', 'original_name',
                   'size', 'sha256', 'summary', 'extracted', 'status', 'error', 'analysed_by', 'analysed_at', 'uploaded_by',
                   'uploaded_at', 'has_text', 'ocr_pages']
         read_only_fields = ['original_name', 'size', 'sha256', 'summary', 'status', 'error', 'analysed_by', 'analysed_at', 'ocr_pages']
@@ -292,11 +293,43 @@ class KnowledgeSerializer(serializers.ModelSerializer):
     def get_has_text(self, d):
         return bool(d.text.strip())
 
+    def get_can_change(self, d):
+        """Whether the person asking may read it again, read its scans or remove it (see _may_change)."""
+        request = self.context.get('request')
+        if request is None:
+            return False
+        try:
+            _may_change(request, d)
+            return True
+        except PermissionDenied:
+            return False
+
 
 def _admin(request):
     from .models import keeps_library
     if not keeps_library(request.user) or request.auth is not None:
         raise PermissionDenied('PIs, lab managers and administrators add and change library documents.')
+
+
+def _writes_in(user, project):
+    """Whether someone may add to a project's own library: one who writes in the project (owner or member) and is not
+    supervised (undergraduates and visitors read the library only)."""
+    from .models import Membership, supervised
+    return project is not None and not supervised(user) and project.role_of(user) in (Membership.OWNER, Membership.MEMBER)
+
+
+def _may_change(request, doc):
+    """Those who keep the library change any document; one who writes in a project changes the documents they added
+    to its library, and the project's owner all of them."""
+    from .models import Membership, keeps_library
+    if request.auth is not None:
+        raise PermissionDenied('An access key cannot change the library.')
+    if keeps_library(request.user):
+        return
+    if doc.project_id and _writes_in(request.user, doc.project) and (
+            doc.uploaded_by_id == request.user.id or doc.project.role_of(request.user) == Membership.OWNER):
+        return
+    raise PermissionDenied('PIs, lab managers and administrators change the library; you change what you added to your projects.')
 
 
 class KnowledgeViewSet(viewsets.ModelViewSet):
@@ -311,7 +344,10 @@ class KnowledgeViewSet(viewsets.ModelViewSet):
         return qs.select_related('group').defer('text')
 
     def create(self, request, *args, **kwargs):
-        _admin(request)
+        from .models import keeps_library
+        if request.auth is not None:
+            raise PermissionDenied('An access key cannot add to the library.')
+        keeper = keeps_library(request.user)
         up = request.FILES.get('file')
         d = request.data
         if not up and not (d.get('text') or '').strip():
@@ -328,6 +364,11 @@ class KnowledgeViewSet(viewsets.ModelViewSet):
             project = Project.objects.filter(pk=d['project']).first()
             if project is None:
                 raise ValidationError({'project': 'No such project.'})
+        # a graduate student (postdoc, technician) adds to the library of a project they write in; the whole lab's and a
+        # group's library are kept by PIs, lab managers and administrators
+        if not keeper and not _writes_in(request.user, project):
+            raise PermissionDenied('You can add documents to the library of a project you write in; the whole lab’s and '
+                                   'the group’s libraries are kept by PIs, lab managers and administrators.')
         data = up.read() if up else b''
         name = os.path.basename(up.name) if up else ''
         doc = KnowledgeDoc(project=project, group=group, title=(d.get('title') or os.path.splitext(name)[0] or 'Untitled')[:400],
@@ -352,14 +393,20 @@ class KnowledgeViewSet(viewsets.ModelViewSet):
             doc.status = 'analysing'
             doc.save(update_fields=['status'])
             _analyse_later(doc.id, request.user.id)
-        return Response(KnowledgeSerializer(doc).data, status=status.HTTP_201_CREATED)
+        return Response(KnowledgeSerializer(doc, context={'request': request}).data, status=status.HTTP_201_CREATED)
 
     def perform_update(self, serializer):
-        _admin(self.request)
+        _may_change(self.request, serializer.instance)
+        project = serializer.validated_data.get('project', serializer.instance.project)
+        if 'project' in serializer.validated_data or 'group' in serializer.validated_data:
+            from .models import keeps_library
+            if not keeps_library(self.request.user) and (not _writes_in(self.request.user, project)
+                                                          or serializer.validated_data.get('group') is not None):
+                raise PermissionDenied('You can move a document only to a project you write in.')
         serializer.save()
 
     def perform_destroy(self, instance):
-        _admin(self.request)
+        _may_change(self.request, instance)
         audit(self.request.user, 'library document removed', project=instance.project, title=instance.title)
         if instance.file:
             instance.file.delete(save=False)
@@ -367,24 +414,24 @@ class KnowledgeViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'])
     def analyse(self, request, pk=None):
-        _admin(request)
         if not ai_on():
             raise ValidationError({'detail': 'The AI assistant is off (AI_ASSISTANT=on in .env).'})
         doc = self.get_object()
+        _may_change(request, doc)
         doc.status, doc.error = 'analysing', ''
         doc.save(update_fields=['status', 'error'])
         audit(request.user, 'library document read by the AI', title=doc.title, model=model_name())
         _analyse_later(doc.id, request.user.id)
-        return Response(KnowledgeSerializer(doc).data)
+        return Response(KnowledgeSerializer(doc, context={'request': request}).data)
 
     @action(detail=True, methods=['post'])
     def ocr(self, request, pk=None):
         """Read a document's scanned pages by OCR (all of them, even in a mostly digital PDF), in the background."""
-        _admin(request)
         from .pdf_markdown import ocr_available
         if not ocr_available():
             raise ValidationError({'detail': 'This server has no OCR (Tesseract): see the README.'})
         doc = self.get_object()
+        _may_change(request, doc)
         if not doc.file or not doc.original_name.lower().endswith(('.pdf',) + IMAGES):
             raise ValidationError({'detail': 'Only a PDF or a picture of a page can be read by OCR.'})
         if doc.status in ('reading', 'analysing'):
@@ -393,7 +440,7 @@ class KnowledgeViewSet(viewsets.ModelViewSet):
         doc.save(update_fields=['status', 'error'])
         audit(request.user, 'library document read by OCR', title=doc.title)
         _ocr_later(doc.id, mode='all')
-        return Response(KnowledgeSerializer(doc).data)
+        return Response(KnowledgeSerializer(doc, context={'request': request}).data)
 
     @action(detail=True, methods=['post'])
     def compounds(self, request, pk=None):
@@ -410,7 +457,7 @@ class KnowledgeViewSet(viewsets.ModelViewSet):
                 comp['inchikey'] = key
         doc.extracted = ex
         doc.save(update_fields=['extracted'])
-        return Response(KnowledgeSerializer(doc).data)
+        return Response(KnowledgeSerializer(doc, context={'request': request}).data)
 
     @action(detail=True)
     def file(self, request, pk=None):
@@ -691,8 +738,10 @@ def ask(request):
 @api_view(['GET'])
 def settings_view(request):
     from .known import pubchem_on
-    from .models import keeps_library
+    from .models import Membership, keeps_library, supervised
     from .pdf_markdown import ocr_available
     return Response(dict(ai=ai_on(), provider=provider() if ai_on() else None, model=model_name() if ai_on() else None,
                          admin=keeps_library(request.user), ocr=ocr_available(), pubchem=pubchem_on(),
+                         adds=keeps_library(request.user) or (not supervised(request.user) and Membership.objects.filter(
+                             user=request.user, role__in=[Membership.OWNER, Membership.MEMBER]).exists()),
                          figures=bool(os.environ.get('STRUCTURE_READER_URL', ''))))
