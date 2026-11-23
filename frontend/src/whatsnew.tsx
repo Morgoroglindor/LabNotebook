@@ -7,6 +7,11 @@ import { useTitle } from './identity'
 export interface Release { id: number; date: string; title: string; items: string[] }
 
 export const RELEASES: Release[] = [
+  { id: 16, date: '2026-11-23', title: 'Kekulex in the notebook works like the desktop program', items: [
+    '⌨ Point at an atom and type o, n, Shift+C (Cl) …; at a bond 1, 2, 3, w, h or a ring size: the desktop’s hotkeys. Ctrl+Z, Ctrl+C / V (SMILES and MOL from anywhere), Ctrl+A, Delete, arrow keys; ? lists them all.',
+    '🖱 Right-click for the menu of what is under the mouse; double-click an atom to type its label; what the mouse points at is highlighted.',
+    '☰ Check structure, Add missing charges, Rotate, Scale, Align, Arrange as reaction scheme, atom numbers, and the journal styles (ACS, RSC, Wiley, Nature, slides).',
+  ] },
   { id: 15, date: '2026-11-23', title: 'Projects shared from the start; project libraries for everyone in them', items: [
     '＋ New project → Shared with: two graduate students (or more) in one project from the start, as co-owners or members.',
     '⌬ Structures: draw a compound in Kekulex right there (✎ Draw in Kekulex), add a compound of your own, or change a known one.',
