@@ -7,6 +7,22 @@ import { useTitle } from './identity'
 export interface Release { id: number; date: string; title: string; items: string[] }
 
 export const RELEASES: Release[] = [
+  { id: 14, date: '2026-11-23', title: 'Structures for every name in the library', items: [
+    '⌬ Structures in the Library: give a compound whose name is not systematic (betalamic acid, BeetBlue) its structure once, and every procedure naming it can draw its reaction.',
+    'Suggestions to check: structures read from a paper’s figures (a product checked against its HRMS, or against what its reactants make) or found in PubChem, each accepted or turned down by a PI or lab manager.',
+    'Portuguese and Spanish names are read too (anilina, ácido p-toluenosulfônico, acetato de etila), and a thesis’s table of HRMS formulas checks the structures read from its figures.',
+    'A product without a structure is written by its name after the arrow; the reaction’s time or temperature is taken from the procedure’s text when its conditions leave it out.',
+  ] },
+  { id: 13, date: '2026-11-23', title: 'A library procedure brings its reaction', items: [
+    '⚗ Inserting a procedure from the library (or starting an entry from one) now also draws its reaction in Kekulex — reactants, the arrow with reagents and conditions, products — when its compounds have structures.',
+    'The stoichiometry table below is filled with the amounts the procedure gives (masses, moles, volumes, equivalents, the product’s mass), so the yield is worked out at once.',
+    'On the arrow, formulas have real subscripts, as Kekulex’s desktop program draws them (H₂SO₄, Pd(PPh₃)₄), and conditions written as a sentence become what a chemist writes there: "100 °C, 12 h, Ar".',
+  ] },
+  { id: 12, date: '2026-11-22', title: 'Procedures from the library into your entries; a faster reader', items: [
+    '📚 On an entry: procedures from the library about its compounds (or found by words), inserted into your text with where they come from.',
+    'In the Library: ＋ New entry from this starts a page of today with the procedure quoted. Group libraries: documents for your research group only.',
+    'PDFs are read about ten times faster (a 100-page SI in under a second), and Word files keep their headings and tables in place.',
+  ] },
   { id: 11, date: '2026-11-22', title: 'Research groups, supervision, thesis builder', items: [
     '🎓 Thesis on the home page: your entries in chapters, as one Word file with a title page, each compound’s procedure and characterisation, and the references.',
     '👥 Supervision (PIs and postdocs): what each person below you did lately and what waits for you.',

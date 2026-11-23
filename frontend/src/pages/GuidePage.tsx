@@ -81,6 +81,13 @@ const MEMBER: Level = {
         'Timers count down in the top bar on any page and ring when done; ticks of a checklist record their time.',
         <>Dictation (🎤) can be turned on in Your account: the browser's speech recognition sends the sound to its maker (Google, Apple), so only for what may leave the lab.</>,
       ] },
+      { title: 'Procedures from the library', steps: [
+        <>On an entry, <b>📚 Procedures from the library</b> (beside the page) lists the library's procedures about its compounds; or type a compound or a reaction and <b>Find</b>. Open one and <b>Insert</b>: it goes where your cursor is, quoted, with the document it comes from. When its compounds have structures, <b>Insert, with the reaction and its table</b> also draws the reaction in Kekulex (reagents above the arrow, conditions below) and fills the stoichiometry table with the amounts the text gives; check them, they are read from the text.</>,
+        <>In the 📚 <Link to="/library">Library</Link>, under a document's procedures: <b>＋ New entry from this</b> starts a page of today in the project you choose, with the procedure quoted in its Procedure section (and its reaction and table, when its compounds have structures), to repeat or adapt it.</>,
+        'A procedure marked ⚠ was listed by the AI but not found in the document: check it in the original before you rely on it.',
+        <>A compound whose name is not systematic (betalamic acid, BeetBlue, "3a") has no structure until the lab gives it one: under <b>⌬ Structures</b> in the Library, PIs and lab managers type its SMILES or a systematic name once, and every procedure naming it can be drawn. A product without a structure is written by its name after the arrow.</>,
+        <>Suggestions wait there to be checked: structures <b>read from a paper's figures</b> (⌬ Read structures from its figures, on servers with the structure reader), each shown beside the drawing it was read from and checked against the formula or HRMS the paper gives; or found in <b>PubChem</b> by name (when the server allows it). Accept only what you recognise.</>,
+      ] },
       { title: 'Working together', steps: [
         <>Comment on an entry and @mention someone: they get a 🔔. <b>Your week</b> on the home page lists drafts to finish, witness requests and mentions.</>,
         <>⇄ <b>Compare</b> puts two entries side by side; the side of an entry shows when <b>the lab has done this before</b> (same product or a similar reaction).</>,
@@ -138,7 +145,7 @@ const ADMIN: Level = {
         <><Link to="/feedback">Feedback</Link>: what people sent with 💬; <b>Mark done</b> (with a note) tells the sender.</>,
       ] },
       { title: 'The library', steps: [
-        <>📚 <Link to="/library">Library</Link> → <b>＋ Add a document</b>: a paper, thesis chapter, procedure or notes (PDF, Word, text, or a scan or photo of pages), for the whole lab or one project's members.</>,
+        <>📚 <Link to="/library">Library</Link> → <b>＋ Add a document</b>: a paper, thesis chapter, procedure or notes (PDF, Word, text, or a scan or photo of pages), for the whole lab, your research group (its group library) or one project's members.</>,
         'Its text is read: whole paragraphs, tables and two-column pages in order. Scans are read by OCR in the background ("reading the scanned pages…"); such documents say so: their numbers deserve a check against the original.',
         <>With the AI assistant on, tick <b>Let the AI read it</b>: it lists the document's procedures with their yields and compounds (a few minutes for a long SI). Procedures marked ⚠ "not found in the document" may be mixed up: check them.</>,
         <>A PDF with some scanned pages among its text: <b>🔍 Read scanned pages</b> on it.</>,

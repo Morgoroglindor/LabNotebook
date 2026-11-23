@@ -16,7 +16,8 @@ import ConditionsPanel from '../components/ConditionsPanel'
 import OutcomeControl from '../components/Outcome'
 import SharePanel from '../components/SharePanel'
 import DoneBefore from '../components/DoneBefore'
-import { LibraryCard } from './LibraryPage'
+import { LibraryCard, LibraryProcedures, type ProcHit } from './LibraryPage'
+import { drawable, reactionFromLibrary } from '../reaction_from_library'
 import { hasStampFor, outlineOf, type OutlineItem } from '../editor/nodes'
 import { useTitle } from '../identity'
 import type { Grid } from '../stoich'
@@ -65,7 +66,8 @@ export default function ExperimentPage() {
   const pending = useRef<Partial<Experiment>>({})
   const baseVersion = useRef(0)
   const timer = useRef<number | undefined>(undefined)
-  const [editorKey, setEditorKey] = useState(0)          // remounts the editors after a reload from the server
+  const [editorKey, setEditorKey] = useState(0)
+  const [drawingKey, setDrawingKey] = useState(0)        // a drawing put in from outside Kekulex (a library procedure)          // remounts the editors after a reload from the server
   const projectRef = useRef<number | null>(null)
   const [oldDraft, setOldDraft] = useState<(Draft & { now: number }) | null>(null)
   const [restored, setRestored] = useState(false)
@@ -184,6 +186,22 @@ export default function ExperimentPage() {
     const dom = editor.view.nodeDOM(item.pos) as HTMLElement | null
     dom?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
   }
+  /** A library procedure into the entry: its text where the cursor is; and, when its compounds have structures, the
+   *  reaction drawn in Kekulex and the stoichiometry filled with its amounts (asking before replacing a drawing). */
+  async function insertProcedure(hit: ProcHit) {
+    if (!editor) return
+    editor.chain().focus().insertContent(hit.blocks).setMeta('userEdit', true).run()
+    if (!drawable(hit.structures)) return
+    if (molecules.length && !confirm('Replace the drawing and its stoichiometry with this procedure\'s reaction? (The text was inserted either way; the history keeps the old drawing.)')) return
+    const rx = await reactionFromLibrary(hit.structures, hit.conditions, hit.text)
+    if (!rx) { alert('Kekulex could not draw this reaction.'); return }
+    setExp(prev => prev && { ...prev, drawing: rx.sed, stoich: rx.grid })
+    setMolecules(rx.molecules)
+    change({ drawing: rx.sed, smiles: rx.molecules.map(m => m.smiles).join('.'), inchikeys: rx.molecules.map(m => m.inchikey).filter(Boolean).join(' '),
+      molecules: storeMolecules(rx.molecules), stoich: rx.grid })
+    setDrawingKey(k => k + 1)                            // Kekulex shows the new drawing
+  }
+
   function continueToday() {
     if (!editor) return
     const end = editor.state.doc.content.size
@@ -259,7 +277,7 @@ export default function ExperimentPage() {
           {!(exp.locked && !exp.drawing) && <section className="sheet-section">
             <div className="section-head"><h2 className="rule-title">Structures and reaction</h2>
               <span className="muted small">Kekulex · draw, paste SMILES / MOL, or look up a name from its ☰ menu</span></div>
-            <KekulexFrame key={`k${editorKey}`} drawing={exp.drawing} readOnly={!write} height={420}
+            <KekulexFrame key={`k${editorKey}-${drawingKey}`} drawing={exp.drawing} readOnly={!write} height={420}
               onMolecules={mols => {
                 setMolecules(mols)
                 // entries drawn before roles were kept: store them quietly (no new version) so lineage finds them
@@ -366,6 +384,7 @@ export default function ExperimentPage() {
           <Connections experimentId={exp.id} refreshKey={historyKey} />
           <DoneBefore experimentId={exp.id} molecules={exp.molecules || []} />
           <LibraryCard experimentId={exp.id} />
+          <LibraryProcedures experimentId={exp.id} onInsert={!exp.locked && write && editor ? insertProcedure : undefined} />
           {exp.attachments.length > 0 && (
             <div className="card side-card">
               <h3 className="rule-title">Files of this entry</h3>

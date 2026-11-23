@@ -198,7 +198,9 @@ def test_the_local_model_reads_a_long_document_in_parts_and_answers(world, monke
     d = add_doc(c, long_text, analyse='true').data
     doc = KnowledgeDoc.objects.get(pk=d['id'])
     parts = [u for u, _s, _all in calls if 'Part' in u]
-    assert len(parts) == len(ai_local.parts(ai_local.procedure_text(doc.text))) > 3 and doc.status == 'analysed'
+    every = ai_local.parts(ai_local.procedure_text(doc.text))
+    assert len(every) > 3 and doc.status == 'analysed'
+    assert len(parts) == len([c for c in every if ai_local.has_procedure(c)]) < len(every)   # parts without one are not read
     assert not any('1H NMR' in whole for _u, schema, whole in calls if schema)       # data paragraphs are not read for procedures
     procs = doc.extracted['procedures']
     found = [p for p in procs if p['checked']]

@@ -270,3 +270,47 @@ def test_the_thesis_builder(lab):
     assert 'References' in text and 'Smith, J. A useful ester.' in text and 'https://doi.org/10.1021/jacs.0c00001' in text
     stranger = person('sam')
     assert client(stranger).post('/api/thesis/', {'chapters': [{'title': 'x', 'entries': [{'experiment': a['id']}]}]}, format='json').status_code == 400
+
+
+def test_library_procedures_into_entries_and_group_libraries(lab):
+    _, pi, grad, under, project = lab
+    proc = {'title': 'Methyl benzoate (2a)', 'text': 'Benzoic acid (1.22 g) in MeOH was heated under reflux; 1.09 g, 81% yield.',
+            'conditions': 'MeOH, H2SO4, reflux, 4 h', 'yield': '81 %', 'checked': True,
+            'compounds': [{'name': 'benzoic acid', 'role': 'reactant'}, {'name': 'Methyl benzoate', 'role': 'product'}]}
+    doc = KnowledgeDoc.objects.create(title='Old esters', kind='procedure', year=2019, text='…', uploaded_by=pi,
+                                      extracted={'procedures': [proc]})
+    g = client(grad)
+    hits = g.get('/api/knowledge/procedures/?q=benzoate reflux').data
+    assert hits[0]['title'] == 'Methyl benzoate (2a)' and hits[0]['doc']['id'] == doc.id
+    quote = hits[0]['blocks'][0]
+    assert quote['type'] == 'blockquote' and 'Benzoic acid (1.22 g)' in quote['content'][0]['content'][0]['text']
+    assert 'From the library: Old esters (2019)' in hits[0]['blocks'][1]['content'][0]['text']
+    # an entry with methyl benzoate as a sample is offered the procedure without words
+    e = g.post('/api/experiments/', {'project': project['id'], 'title': 'Esterification'}, format='json').data
+    g.post('/api/samples/', {'project': project['id'], 'experiment': e['id'], 'name': 'Methyl benzoate'}, format='json')
+    assert [h['title'] for h in g.get(f"/api/knowledge/procedures/?experiment={e['id']}").data] == ['Methyl benzoate (2a)']
+    # a new entry from it: the procedure quoted in its Procedure section
+    r = g.post(f'/api/knowledge/{doc.id}/start/', {'procedure': 0, 'project': project['id']}, format='json')
+    assert r.status_code == 201
+    new = Experiment.objects.get(pk=r.data['entry'])
+    assert new.title == 'Methyl benzoate (2a)' and 'Benzoic acid (1.22 g)' in new.text and 'From the library' in new.text
+    kinds = [n['type'] for n in new.body['content']]
+    assert kinds[kinds.index('blockquote') - 1] == 'heading'                               # right under Procedure and observations
+    stranger = person('sam')
+    assert client(stranger).post(f'/api/knowledge/{doc.id}/start/', {'procedure': 0, 'project': project['id']}, format='json').status_code == 400
+    # a group's library: seen by its members, not by another group's
+    from notebook.models import ResearchGroup
+    meyer, other = ResearchGroup.objects.create(name='Meyer group'), ResearchGroup.objects.create(name='Other group')
+    set_category(pi, Profile.PI, False, meyer)
+    set_category(grad, Profile.GRADUATE, False, meyer)
+    pi, grad = User.objects.get(pk=pi.id), User.objects.get(pk=grad.id)
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    up = client(pi).post('/api/knowledge/', {'file': SimpleUploadedFile('sop.txt', b'Our SOP for columns.', content_type='text/plain'),
+                                             'title': 'Group SOP', 'project': 'group'}, format='multipart')
+    assert up.status_code == 201 and up.data['group_name'] == 'Meyer group'
+    assert 'Group SOP' in [x['title'] for x in client(grad).get('/api/knowledge/').data]
+    outsider = person('otto')
+    set_category(outsider, Profile.GRADUATE, False, other)
+    outsider = User.objects.get(pk=outsider.id)
+    assert 'Group SOP' not in [x['title'] for x in client(outsider).get('/api/knowledge/').data]
+    assert 'Old esters' in [x['title'] for x in client(outsider).get('/api/knowledge/').data]          # the whole lab's

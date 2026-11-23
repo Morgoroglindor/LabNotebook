@@ -124,7 +124,7 @@ PROCEDURES = {
                 'heading': {'type': 'string', 'maxLength': 60,
                             'description': 'The start of the first line of the procedure, copied exactly as written in the '
                                            'document (e.g. "2b: 6-fluorobenzo[d][1,2,3]triazin-4(3H)-one" or "Methyl 4-nitrobenzoate (3)."'},
-                'conditions': {'type': 'string', 'description': 'Solvent, temperature, time, catalyst in at most 12 words, '
+                'conditions': {'type': 'string', 'description': 'Solvent, temperature, time, catalyst in at most 12 words, in the document\'s language, '
                                                                 'e.g. "DMF, microwave, 220 °C, 20 min" (a hard length limit makes the model '
                                                                 'break off mid-word, even in another language)'},
                 'compounds': {'type': 'array', 'maxItems': 8, 'items': {'type': 'object', 'properties': {
@@ -140,16 +140,35 @@ PROCEDURES = {
 SUMMARY = {'type': 'object', 'properties': {'summary': {'type': 'string'}}, 'required': ['summary']}
 
 
+LABEL = r'(?:S?\d{1,3}[a-z]{0,2}|\d{1,2}[.\-]\d{1,3}[a-z]{0,2})'       # 2a, 12, S3; and a thesis's 2.12, 1-42
+
+
 def candidates(chunk):
-    """Where paragraphs start that look like a compound's procedure: a name with its label near the start ("…benzoate
-    (29). The title compound was …") and amounts and something done in the paragraph. (offset, label) pairs."""
+    """Where paragraphs start that look like a compound's procedure, with amounts and something done in it or in the
+    paragraphs right after its heading: a name with its label ("…benzoate (29). The title compound was …", "… (2.19)"),
+    a thesis's numbered compound heading ("9.16 2-Bromo-5-methoxybenzaldehyde, Compound 1-63"). (offset, key) pairs:
+    the key is what the procedure's title then holds ("(2.19)", "9.16 ")."""
     out, pos = [], 0
-    for para in chunk.split('\n\n'):
-        m = re.match(r'[^\n]{4,300}?\((S?\d{1,3}[a-z]{0,2})\)(?:\s?[.:]|\s+[A-Z])', para.lstrip('# '))
-        if m and PROCEDURE_WORDS[0].search(para) and PROCEDURE_WORDS[1].search(para):
-            out.append((pos, m.group(1).lower()))
+    paras = chunk.split('\n\n')
+    for k, para in enumerate(paras):
+        head = para.lstrip('# ').strip()
+        body = para if len(para) > 300 else ' '.join(paras[k:k + 4])    # a heading on its own line, then the text
+        key = None
+        m = re.match(r'[^\n]{4,300}?\((' + LABEL + r')\)(?:\s?[.:]|\s+[A-Z]|$)', head)
+        if m:
+            key = f'({m.group(1).lower()})'
+        else:
+            m = re.match(r'(\d{1,2}\.\d{1,2})\s+\S', head)
+            if m and len(head) < 250 and CHEMICAL.search(head[len(m.group(1)):]) and not SECTION_WORDS.search(head):
+                key = m.group(1) + ' '
+        if key and PROCEDURE_WORDS[0].search(body) and PROCEDURE_WORDS[1].search(body):
+            out.append((pos, key))
         pos += len(para) + 2
     return out
+
+
+SECTION_WORDS = re.compile(r'\b(?:introduction|results|discussion|conclusions?|general|summary|outlook|optimi[sz]ation|'
+                           r'studies|attempted|mechanism|background|introdu[cç][aã]o|resultados|discuss[aã]o)\b', re.I)
 
 
 def read_part(system, head, n, total, chunk, depth=0, again=0):
@@ -173,7 +192,7 @@ def read_part(system, head, n, total, chunk, depth=0, again=0):
     if out:
         out[0]['_keywords'] = got.get('keywords', [])
     listed = ' '.join(_squash(p.get('title', '')) for p in out if p.get('checked'))
-    missing = [i for i, label in candidates(chunk) if f'({label})' not in listed]
+    missing = [i for i, key in candidates(chunk) if key not in ' ' + listed and ' ' + key not in ' ' + listed]
     if missing and again < 3 and len(chunk) - missing[0] > 300 and missing[0] > 0:
         out += [p for p, _c in read_part(system, head, n, total, chunk[missing[0]:], depth, again + 1)]
     return [(p, chunk) for p in out]
@@ -185,10 +204,10 @@ def extract(doc, system):
     if not text:
         raise LocalAIError('No text to read (a scanned PDF needs its text first).')
     head = f'Document: "{doc.title}" ({doc.get_kind_display()}{f", {doc.year}" if doc.year else ""}).'
-    chunks = parts(procedure_text(text))
+    chunks = [c for c in parts(procedure_text(text)) if has_procedure(c)]
 
     def summary():
-        return chat(system, f'{head}\nIn 3-6 sentences: what is this document about and what did it find?\n\n{text[:PART]}',
+        return chat(system, f'{head}\nIn 3-6 sentences, in the language the document is written in: what is it about and what did it find?\n\n{text[:PART]}',
                     SUMMARY, limit=800)['summary']
 
     # requests at once (Ollama's OLLAMA_NUM_PARALLEL): the graphics card writes for two at little more than the cost
@@ -220,6 +239,31 @@ def _squash(t):
     return re.sub(r'\s+', ' ', t).strip().lower()
 
 
+def _tight(t):
+    """_squash, and a name split at a line end joined again: "2,4- dimethylpyrrole" -> "2,4-dimethylpyrrole"."""
+    return re.sub(r'(?<=[\w,)\]])- (?=\w)', '-', _squash(t))
+
+
+AMOUNT_AFTER = re.compile(r'([^\s()][^()]{0,70}?)\s*\((?=[^()]{0,80}?\d\s*(?:equiv|eq\b|mmol|[µμ]mol|mol\b|mg\b|g\b|mL\b|ml\b))')
+
+
+def amounts_named(span):
+    """Compounds the text gives an amount for ("2,4- dimethylpyrrole (5 equiv.)", "N-Phenylhydroxylamine (13.5 mg, …)"),
+    each as the last one to four words before the bracket: add_structures keeps those OPSIN can read and drops the
+    rest, so a reagent the model left out is still drawn when its name is systematic."""
+    out = []
+    workup = re.search(r'(?i)\b(?:evaporat|concentrat|lyophili|freeze-dr|chromatograph|purifi|extract|washed|dried over|'
+                       r'filtered|quench|recrystalli)', span)     # the reaction only: not the water of a work-up
+    span = span[:workup.start()] if workup else span
+    for m in AMOUNT_AFTER.finditer(re.sub(r'(?<=[\w,)\]])- (?=\w)', '-', span)):
+        words = m.group(1).split()
+        tries = [' '.join(words[-k:]) for k in range(1, min(4, len(words)) + 1)]
+        tries = [t.strip(' ,;:') for t in tries if not re.match(r'(?i)(?:of|with|and|or|in|to|a|an|the|then|was|were)\b', t)]
+        if tries:
+            out.append({'name': tries[0], 'role': 'reagent', 'from_text': tries})
+    return out
+
+
 def _starts_word(hay, needle):
     """Whether `needle` is in `hay` starting at a word ("ethyl benzoate" is not in "methyl benzoate")."""
     return bool(needle) and re.search(r'(?<![\w-])' + re.escape(needle), hay) is not None
@@ -230,16 +274,31 @@ def _find(chunk_low, needle):
     n = _squash(needle)
     for size in (60, 35, 20):                                    # the start of the heading; shorter if the model changed its end
         if len(n) >= min(size, 12):
-            m = re.search(r'(?<![\w-])' + re.escape(n[:size]), chunk_low)    # at the start of a word: "ethyl" is not in "methyl"
-            if m:
-                return m.start()
+            hits = list(re.finditer(r'(?<![\w-])' + re.escape(n[:size]), chunk_low))    # at a word's start: not "methyl" for "ethyl"
+            if hits:
+                for m in hits:                                   # where it is a heading of the text (its line ends in ¶)
+                    rest = chunk_low[m.end():m.end() + 150]
+                    k = rest.find('¶')
+                    if k >= 0 and '. ' not in rest[:k]:
+                        return m.start()
+                return hits[0].start()
     return -1
 
 
 # a procedure has amounts and something done with them (section titles, copies of spectra, crystal data do not)
-PROCEDURE_WORDS = (re.compile(r'\b\d+(?:\.\d+)? ?(?:mg|g|mmol|mol|mL|µL|μL|L|equiv)\b', re.I),
+# (English, and Portuguese and Spanish for the lab's own theses: "foram adicionados", "mantida", "centrifugada")
+PROCEDURE_WORDS = (re.compile(r'\b\d+(?:[.,]\d+)? ?(?:mg|g|mmol|mol|mL|µL|μL|L|equiv)\b', re.I),
                    re.compile(r'\b(?:added|stirred|heated|dissolved|synthesi[sz]ed|prepared|following|according|obtained|'
-                              r'purified|refluxed|irradiated|collected|cooled|washed|filtered|concentrated|injected|followed|gave|give|afforded|furnished|yielded|isolated|used|treated|charged)\b', re.I))
+                              r'purified|refluxed|irradiated|collected|cooled|washed|filtered|concentrated|injected|followed|gave|give|afforded|furnished|yielded|isolated|used|treated|charged)\b|'
+                              r'\b(?:adicionad|agitad|aquecid|dissolvid|solubilizad|sintetizad|preparad|obtid|purificad|refluxad|irradiad|'
+                              r'coletad|recolhid|resfriad|lavad|filtrad|concentrad|mantid|centrifugad|evaporad|extra[ií]d|secad|liofilizad|'
+                              r'tratad|misturad|transferid|acidulad|ajustad|suspens|reunid|armazenad|añadid|calentad|enfriad)\w*', re.I))
+
+
+def has_procedure(chunk):
+    """Whether a part holds a paragraph with amounts and something done with them: without one, no procedure of it
+    could pass the grounding, so the model need not read it (in a thesis, most of the discussion)."""
+    return any(PROCEDURE_WORDS[0].search(p) and PROCEDURE_WORDS[1].search(p) for p in chunk.split('\n\n'))
 
 
 SECTION = re.compile(r'^\W*(?:[IVX\d.]+\s*)?(?:general(?:\s+(?:information|remarks|methods|considerations|experimental|'
@@ -250,8 +309,8 @@ SECTION = re.compile(r'^\W*(?:[IVX\d.]+\s*)?(?:general(?:\s+(?:information|remar
 def _heading(span):
     """The procedure's heading line: up to the first full stop or colon that is not right after a short label
     ("2d: 6-methoxy…" keeps its name), without a page number ("… S13")."""
-    for m in re.finditer(r'[.:¶](?=\s)|\s(?=The title compound|Following|To a |A solution|General procedure)|'
-                         r'(?P<label>\((?:\d{1,3}[a-z]{0,2}|S\d{1,3})\))(?=\s+[A-Z])', span[:300]):
+    for m in re.finditer(r'[.:¶¦](?=\s)|\s(?=¦)|\s(?=The title compound|Following|To a |A solution|General procedure)|'
+                         r'(?P<label>\((?:' + LABEL + r')\))(?=\s+[A-Z])', span[:300]):
         cut = m.end() if m.group('label') else m.start()
         if cut > 8:
             head = span[:cut]
@@ -276,22 +335,72 @@ def _by_label(low, text):
 
 def _yield(span):
     """The yield as written ('62%', or 'Run 1: 62%; Run 2: 60%'), from the procedure's own text."""
-    found = (re.findall(r'(\d{1,3}(?:\.\d)?) ?% (?:isolated )?yield', span) or re.findall(r'\((\d{1,3}(?:\.\d)?) ?%\)', span)
-             or re.findall(r'\d m?g, (\d{1,3}(?:\.\d)?) ?%', span))                    # "(44 mg, 51%)"
+    found = (re.findall(r'(?:[Ii]solated yield|[Yy]ield|[Rr]endimento):[^%\n]{0,60}?(\d{1,3}(?:[.,]\d)?) ?%', span) or
+             re.findall(r'(\d{1,3}(?:[.,]\d)?) ?% (?:isolated )?yield', span) or re.findall(r'\((\d{1,3}(?:[.,]\d)?) ?%\)', span)
+             or re.findall(r'\d m?g, (\d{1,3}(?:[.,]\d)?) ?%', span)
+             or re.findall(r'(?:[Yy]ield|[Rr]endimento)[^%\n]{0,60}?\(\s*[^()%]*?,\s*(\d{1,3}(?:[.,]\d)?) ?%\)', span)
+             or re.findall(r'\(\s*\d[^()%]*?(?:mg|g|mmol)[^()%]*?,\s*(\d{1,3}(?:[.,]\d)?) ?%\)', span)                    # "(44 mg, 51%)"
+             or re.findall(r'(?:[Rr]endimento|[Rr]endimiento)(?: (?:de|foi de|obtido de|global de))?:? ?(\d{1,3}(?:[.,]\d)?) ?%', span)
+             or re.findall(r'(\d{1,3}(?:[.,]\d)?) ?% de rendimiento|(\d{1,3}(?:[.,]\d)?) ?% de rendimento', span))
+    found = [f if isinstance(f, str) else next(x for x in f if x) for f in found]     # (the last pattern has two groups)
     if not found:
         return ''
     return '; '.join(f'{v} %' for v in dict.fromkeys(found[:3]))
+
+
+CHEMICAL = re.compile(r'\d|[\[\]()]|\w-\w|(?:ol|one|ona|ate|ato|ine|ina|ide|ido|ane|ano|ene|eno|yl|ila|ic acid|amide|amida|'
+                      r'ester|Bx|Beet)\b', re.I)                # looks like a compound's name
 
 
 def _product(title):
     """The compound a procedure's heading names ("2n: 3-benzyl-…-one" -> "3-benzyl-…-one"; "Synthesis of methyl
     benzoate (2a)" -> "methyl benzoate"), or '' for a heading that names a method ("General Procedure 3 (GP-3)")."""
     t = re.sub(r'^\s*(?:S?\d{1,3}[a-z]{0,2}\s*:\s*)', '', title)
-    t = re.sub(r'^(?:Synthesis|Preparation)\s+of\s+', '', t, flags=re.I)
-    t = re.sub(r'\s*\((?:S?\d{1,3}[a-z]{0,2}|[^)]*\d[a-z]?)\)\s*$', '', t).strip(' .:')
-    if len(t) < 4 or re.search(r'\b(?:general|procedure|method|GP-?\d|setup|synthesis|preparation)\b', t, re.I) or len(t.split()) > 12:
+    numbered = re.match(r'^\s*\d{1,2}(?:[-.]\d{1,2}){1,3}\.?\s+', t)               # a thesis's section number: "1-4.2."
+    t = t[numbered.end():] if numbered else t
+    made = re.match(r'^(?:(?:(?:Semi-?|Total\s+)?[Ss]ynthesis|Preparation)\s+of|(?:Semiss[ií]ntese|S[ií]ntese|Prepara[cç][aã]o|Obten[cç][aã]o|Isolamento)\s+(?:d[eoa]s?|da|do))\s+',
+                    t, flags=re.I)
+    t = t[made.end():] if made else t
+    if numbered and not made and not CHEMICAL.search(t):         # "1-4.9. Voltametria cíclica": a method, not a compound
+        return ''
+    t = re.sub(r'\s*\((?:' + LABEL + r'|[^)]*\d[a-z]?)\)\s*[.,:]?\s*$', '', t).strip(' .:,')
+    t = re.sub(r',?\s*Compound\s+' + LABEL + r'\s*$', '', t, flags=re.I).strip(' .:,')        # "…, Compound 1-42\"
+    if (len(t) < 3 or len(t.split()) > 12
+            or re.search(r'\b(?:general|procedure|method|GP-?\d|setup|synthesis|preparation|solu[cç][oõ]es|m[ée]todos?|geral|'
+                         r'determina[cç][aã]o|espectroscopia|cin[ée]tica|titula[cç][aã]o|an[aá]lise|fases?|m[oó]veis|'
+                         r'medidas|voltametria|microscopia|fluoresc[eê]ncia|absor[cç][aã]o|isoterma|misturas?|assays?|spectroscopy|spectrometry|cytometry|viability|toxicity|coefficients?|voltammetry|measurements?|simulations?|capacity|kinetics|titrations?|analys[ie]s|microscopy|NMR|EPR|HPLC|cultures?|cells?)\b', t, re.I)):
         return ''
     return t
+
+
+def _products(name):
+    """The compounds a heading names together: "DA-Bx, DOPA-Bx e Tyr-Bx" -> three; "Pro-Bx e Pyr-Bx" -> two. A name
+    with commas of its own ("2,4-dimethyl…", "N,N-dimethyl…") stays one."""
+    if not name:
+        return []
+    bits = [b.strip() for b in re.split(r',\s+|\s+(?:e|and|y)\s+', name) if b.strip()]
+    if len(bits) > 1 and all(len(b.split()) <= 3 and not re.match(r'^\d', b) for b in bits):
+        return bits
+    return [name]
+
+
+OPENERS = re.compile(r'(?:to a |a (?:solution|round|dry|flame|stirred|mixture|suspension|flask|vial|schlenk)|the (?:title|crude|reaction)|'
+                     r'in a |into a |under |em um |a uma |uma solu|ao |à )', re.I)
+
+
+def _back_to_heading(low, i):
+    """When the model gave a procedure's first sentence ("To a solution of …") and the compound's heading with its
+    label stands just before it ("2-Bromo-N-methylaniline (2.19)"), the procedure starts at that heading."""
+    if not (OPENERS.match(low[i:i + 30]) or PROCEDURE_WORDS[0].search(low[i:i + 80])):   # a sentence, not a heading
+        return i
+    k = low.rfind('¦', max(0, i - 300), i)                     # the paragraph break before it
+    if k < 0:
+        return i
+    prev = low.rfind('¦', max(0, k - 300), k)                  # the heading paragraph: "… (2.19)"
+    head = low[prev + 1:k]
+    if re.search(r'\(' + LABEL + r'\)[ .:,¶]*$', head.strip()) and not PROCEDURE_WORDS[0].search(head):
+        return prev + 1 + (len(head) - len(head.lstrip()))
+    return i
 
 
 def ground(procedures, chunk):
@@ -300,6 +409,7 @@ def ground(procedures, chunk):
     this size copies values between similar entries (tested on ACS SIs: products 2a-2h all given 2i's name, three yields
     copied from a neighbour), so a procedure whose heading cannot be found is kept but marked unchecked."""
     chunk = re.sub(r'(?m)^#{1,6}[ \t]*(.+?)[ \t]*$', '\\1 ¶', chunk)      # "## Procedure (Note 1)" -> "Procedure (Note 1) ¶"
+    chunk = re.sub(r'\n[ \t]*\n', ' ¦ ', chunk)                    # paragraph breaks, kept as a mark
     low = _squash(chunk)
     flat = re.sub(r'\s+', ' ', chunk).strip()
     located = []
@@ -311,6 +421,8 @@ def ground(procedures, chunk):
                 break
         if i < 0:
             i = _by_label(low, p.get('heading', '') + ' ' + p.get('title', ''))
+        if i >= 0:
+            i = _back_to_heading(low, i)
         located.append((i, p))
     starts = sorted({i for i, _p in located if i >= 0})
     out, used = [], set()
@@ -324,21 +436,33 @@ def ground(procedures, chunk):
         end = next((j for j in starts if j > i), len(flat))
         span = flat[i:min(end, i + 3000)].strip()
         if ('¶' in span[:200] and not PROCEDURE_WORDS[0].search(span[:span.index('¶')])
-                and re.match(r'\s*[^¶]{4,300}?\((?:S?\d{1,3}[a-z]{0,2})\)', span[span.index('¶') + 1:])):
+                and re.match(r'\s*[^¶]{4,300}?\((?:' + LABEL + r')\)', span[span.index('¶') + 1:])):
             span = span[span.index('¶') + 1:].strip()             # a section title above a compound's procedure
         heading = _heading(span)
-        span = span.replace(' ¶', '').replace('¶', '')
+        span = re.sub(r'\s*[¶¦]\s*', ' ', span).strip()
         if (SECTION.match(heading) or SECTION.match(p.get('heading', '')) or '|' in heading
-                or re.search(r'\b(?:Fig(?:ure)?s?|Scheme|Table)\b', heading[:60])
+                or re.search(r'\b(?:Fig(?:ure)?s?|Scheme|Table|Figuras?|Esquemas?|Tabelas?|Tablas?|Anexos?|Gr[aá]ficos?)\b', heading[:60])
                 or not PROCEDURE_WORDS[0].search(span) or not PROCEDURE_WORDS[1].search(span)):
             continue                                             # a section title, spectra or crystal data: not a procedure
-        names = [c for c in p.get('compounds', []) if _squash(re.sub(r'\s*\([^)]*\)', '', c.get('name', ''))) in _squash(span)]
-        title = heading.rstrip(' .:') or p.get('title', '')
-        product = _product(title)
-        if product and not any(_squash(c.get('name', '')) == _squash(product) for c in names):
-            names.append({'name': product, 'role': 'product'})   # what the heading names, as the document writes it
+        tight = _tight(span)
+        names = [c for c in p.get('compounds', []) if _tight(re.sub(r'\s*\([^)]*\)', '', c.get('name', ''))) in tight]
+        extra = [c['from_text'] for c in amounts_named(span)          # named with an amount, left out by the model
+                 if not any(_tight(t) == _tight(n.get('name', '')) for t in c['from_text'] for n in names)]
+        title = heading.strip(' .:¦¶') or p.get('title', '')
+        made = _product(title)
+        names = [c for c in names if not (c.get('role') == 'product' and _squash(c.get('name', '')) == _squash(title)
+                                          and _squash(made) != _squash(title))]    # "Semisynthesis of X", "MTT assay": not a compound
+        for product in _products(made):
+            same = [c for c in names if _squash(c.get('name', '')) == _squash(product)]
+            for c in same:
+                c['role'] = 'product'                            # the model may list it as a reactant of its own synthesis
+            if not same:
+                names.append({'name': product, 'role': 'product'})   # what the heading names, as the document writes it
+        names = [c for c in names if not (c.get('role') == 'product' and re.search(r',| e | and | y ', c.get('name', ''))
+                                          and _products(c['name']) != [c['name']])]     # "DA-Bx, DOPA-Bx e Tyr-Bx": the three
         whole = flat[i:min(end, i + 10_000)].replace('¶', '')      # a long procedure (Org. Synth.) gives its yield pages on
-        out.append({**p, 'title': title, 'text': span, 'yield': _yield(span) or _yield(whole) or '', 'compounds': names, 'checked': True})
+        out.append({**p, 'title': title, 'text': span, 'yield': _yield(span) or _yield(whole) or '', 'compounds': names, 'checked': True,
+                    **({'from_text': extra} if extra else {})})
     return out
 
 
@@ -362,7 +486,9 @@ def labels(question):
     """Compound labels the question names: "2n", "9b", "(9)", "12", "GP-3", "S12"."""
     found = set(re.findall(r'\b(\d{1,3}[a-z]{1,2}|gp-?\d+|s\d{1,3})\b', question.lower()))
     found |= set(re.findall(r'\((\d{1,3}[a-z]{0,2})\)', question.lower()))
-    found |= set(re.findall(r'(?:compound|product|adduct|cycloadduct|entry|ester|amide|azahomocubane|benzotriazinone)\s+(\d{1,3}[a-z]{0,2})\b', question.lower()))
+    found |= {x for pair in re.findall(r'\((\d{1,2}[.-]\d{1,3}[a-z]?)\)|compound\s+(\d{1,2}[.-]\d{1,3}[a-z]?)\b', question.lower())
+              for x in pair if x}                                # a thesis's (1-53), (2.19), compound 5-24
+    found |= set(re.findall(r'(?:compound|product|adduct|cycloadduct|entry|ester|amide|azahomocubane|benzotriazinone)\s+(\d{1,3}[a-z]{0,2})\b(?![.-]\d)', question.lower()))
     return {l.replace('gp', 'gp-').replace('gp--', 'gp-') for l in found}
 
 
@@ -407,7 +533,8 @@ def passages(docs, question, budget=24_000):
         low = w.lower()
         for label in want:                                      # the compound itself, not just its number in passing
             if re.search(r'\(' + re.escape(label) + r'\)|(?<![\w-])' + re.escape(label) + r'[:.]\s|(?<![\w-])' + re.escape(label) + r'\b', low):
-                score += 6 if re.search(r'\(' + re.escape(label) + r'\)|(?<![\w-])' + re.escape(label) + r':', low) else 2
+                score += 6 if re.search(r'\(' + re.escape(label) + r'\)|(?<![\w-])' + re.escape(label) + r':|compound\s+'
+                                        + re.escape(label) + r'\b', low) else 2
         for phrase in phrases:                                  # "cycloadduct 12" as the question says it
             if phrase in low:
                 score += 8
@@ -416,11 +543,15 @@ def passages(docs, question, budget=24_000):
         scored.append((score, k))
     scored.sort(reverse=True)
     keep, size = set(), 0
-    for score, k in scored:
+    # the strongest passages first with the one after each (a procedure goes on: its yield, its data), then the rest
+    for rank_, (score, k) in enumerate(scored):
         if score <= 0 or size + WINDOW > budget:
             break
-        keep.add(k)
-        size += WINDOW
+        nxt = [k + 1] if rank_ < 3 and k + 1 < n and wins[k + 1][0] == wins[k][0] else []
+        for j in [k] + nxt:
+            if j not in keep and size + WINDOW <= budget:
+                keep.add(j)
+                size += WINDOW
     # in document order, overlapping windows joined: the model reads continuous text
     out = []
     for k in sorted(keep):

@@ -10,10 +10,12 @@ User = get_user_model()
 class UserSerializer(serializers.ModelSerializer):
     name = serializers.SerializerMethodField()
     category = serializers.SerializerMethodField()
+    group = serializers.SerializerMethodField()
+    group_name = serializers.SerializerMethodField()
 
     class Meta:
         model = User
-        fields = ['id', 'username', 'name', 'is_staff', 'category']
+        fields = ['id', 'username', 'name', 'is_staff', 'category', 'group', 'group_name']
 
     def get_name(self, u):
         return u.get_full_name() or u.username
@@ -21,6 +23,14 @@ class UserSerializer(serializers.ModelSerializer):
     def get_category(self, u):
         from .models import category_of
         return category_of(u)
+
+    def get_group(self, u):
+        from .models import group_of
+        return group_of(u)
+
+    def get_group_name(self, u):
+        g = getattr(getattr(u, 'profile', None), 'group', None)
+        return g.name if g else None
 
 
 class MembershipSerializer(serializers.ModelSerializer):

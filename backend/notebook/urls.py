@@ -1,7 +1,7 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from . import security, views, views_accounts, views_people, views_bench, views_extra, views_knowledge, views_lab, views_more, views_ops, views_science
+from . import security, views, views_accounts, views_people, views_bench, views_extra, views_knowledge, views_lab, views_more, views_ops, views_science, views_structures
 
 router = DefaultRouter()
 router.register('projects', views.ProjectViewSet, basename='project')
@@ -41,9 +41,16 @@ urlpatterns = [
     path('datasets/<int:pk>/similar/', views_science.similar),
     path('si/', views_bench.si_export),
     path('thesis/', views_bench.thesis_export),
+    path('knowledge/procedures/', views_knowledge.procedures),
+    path('knowledge/<int:pk>/start/', views_knowledge.start_entry),
     path('knowledge/related/', views_knowledge.related),
     path('knowledge/ask/', views_knowledge.ask),
     path('knowledge/settings/', views_knowledge.settings_view),
+    path('knowledge/structures/', views_structures.structures),
+    path('knowledge/structures/pubchem/', views_structures.lookup_pubchem),
+    path('knowledge/structures/figures/<int:pk>/', views_structures.read_figures),
+    path('knowledge/structures/<int:pk>/accept/', views_structures.accept),
+    path('knowledge/structures/<int:pk>/', views_structures.forget),
     path('lab-reactions/', views_bench.lab_reactions),
     path('samples/<int:pk>/family/', views_bench.sample_family),
     path('errors/', views_ops.errors),

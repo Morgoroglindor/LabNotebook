@@ -80,6 +80,18 @@ services:
     devices:
       - nvidia.com/gpu=all               # the NVIDIA card, described to Docker by CDI (nvidia-ctk cdi generate; see the README)
 
+  # Optional: the structure reader, which reads the structures drawn in the library's PDFs (MolScribe, on the CPU;
+  # nothing leaves this machine). About 2 GB with its model. Started with the "structures" profile; the backend uses it
+  # when .env says STRUCTURE_READER_URL=http://structures:8010 (the development backend: http://localhost:8010).
+  #     docker compose --profile structures up -d --build
+  structures:
+    build: ./structures
+    profiles: [structures]
+    restart: unless-stopped
+    mem_limit: 4g
+    ports:
+      - "127.0.0.1:8010:8010"            # only on this PC, for the development backend
+
 volumes:
   ollama:
   pgdata:

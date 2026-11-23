@@ -1,0 +1,18 @@
+# MolScribe 1.1.1 (MIT) and versions that work with it on Python 3.10 (torch 1.13.1 CPU is installed first by the
+# Dockerfile). Pinned: left free, pip tries every OpenCV release (newer ones want NumPy 2, which these cannot use).
+MolScribe==1.1.1
+numpy==1.26.4
+opencv-python==4.8.1.78
+opencv-python-headless==4.8.1.78
+albumentations==1.1.0
+qudida==0.0.4
+scikit-image==0.21.0
+scipy==1.11.4
+timm==0.4.12
+SmilesPE==0.0.3
+OpenNMT-py==2.2.0
+rdkit-pypi==2022.9.5
+pandas==2.1.4
+pypdfium2==4.30.0
+pytesseract==0.3.10
+Pillow==10.4.0

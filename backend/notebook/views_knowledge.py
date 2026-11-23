@@ -57,7 +57,12 @@ def model_name():
 
 
 def visible_docs(user):
-    return KnowledgeDoc.objects.filter(Q(project__isnull=True) | Q(project__in=visible_projects(user)))
+    """The whole lab's documents, the research group's (a group library: those of one's own group; all, for someone in
+    no group), and those of the projects one reads."""
+    from .models import group_of
+    g = group_of(user)
+    lab = Q(project__isnull=True) & (Q(group__isnull=True) | Q(group_id=g) if g is not None else Q())
+    return KnowledgeDoc.objects.filter(lab | Q(project__in=visible_projects(user)))
 
 
 # --------------------------------------------------------------------------------------------------- reading text
@@ -82,17 +87,48 @@ def read_text(data, name, ocr=None, info=None):
                 info['ocr_pages'] = 1
             return text
         if ext == '.docx':
-            from docx import Document
-            d = Document(io.BytesIO(data))
-            parts = [p.text for p in d.paragraphs]
-            for t in d.tables:
-                parts += [' | '.join(c.text for c in r.cells) for r in t.rows]
-            return '\n'.join(parts)
+            return docx_markdown(data)
         if ext in ('.txt', '.md', '.csv'):
             return data.decode('utf-8', errors='replace')
     except Exception as e:                                         # a damaged file: kept, not read
         log.warning('knowledge: could not read %s: %s', name, e)
     return ''
+
+
+def docx_markdown(data):
+    """A Word file as Markdown, in the document's order: headings (Title, Heading 1-3) marked, paragraphs, and tables
+    in their place as Markdown tables (a merged cell once)."""
+    from docx import Document
+    from docx.table import Table
+    from docx.text.paragraph import Paragraph
+    d = Document(io.BytesIO(data))
+    out = []
+    for child in d.element.body.iterchildren():
+        tag = child.tag.rsplit('}', 1)[-1]
+        if tag == 'p':
+            p = Paragraph(child, d)
+            text = p.text.strip()
+            if not text:
+                continue
+            style = (p.style.name if p.style is not None else '') or ''
+            m = re.match(r'Heading (\d)', style)
+            level = 1 if style == 'Title' else min(int(m.group(1)), 3) if m else 0
+            out.append(('#' * level + ' ' + text) if level else text)
+        elif tag == 'tbl':
+            rows = []
+            for r in Table(child, d).rows:
+                cells, seen = [], set()
+                for c in r.cells:
+                    if id(c._tc) in seen:                        # a merged cell repeats: once
+                        continue
+                    seen.add(id(c._tc))
+                    cells.append(re.sub(r'\s+', ' ', c.text).strip().replace('|', '/'))
+                rows.append(cells)
+            if rows:
+                n = max(len(r) for r in rows)
+                rows = [r + [''] * (n - len(r)) for r in rows]
+                out.append('\n'.join(['| ' + ' | '.join(rows[0]) + ' |', '|' + ' --- |' * n] + ['| ' + ' | '.join(r) + ' |' for r in rows[1:]]))
+    return '\n\n'.join(out)
 
 
 def pdf_text(data, ocr=None, info=None):
@@ -242,12 +278,13 @@ def _analyse_now(doc_id):
 class KnowledgeSerializer(serializers.ModelSerializer):
     uploaded_by = UserSerializer(read_only=True)
     project_code = serializers.CharField(source='project.code', read_only=True, default=None)
+    group_name = serializers.CharField(source='group.name', read_only=True, default=None)
     kind_label = serializers.CharField(source='get_kind_display', read_only=True)
     has_text = serializers.SerializerMethodField()
 
     class Meta:
         model = KnowledgeDoc
-        fields = ['id', 'project', 'project_code', 'title', 'kind', 'kind_label', 'authors', 'year', 'doi', 'original_name',
+        fields = ['id', 'project', 'project_code', 'group', 'group_name', 'title', 'kind', 'kind_label', 'authors', 'year', 'doi', 'original_name',
                   'size', 'sha256', 'summary', 'extracted', 'status', 'error', 'analysed_by', 'analysed_at', 'uploaded_by',
                   'uploaded_at', 'has_text', 'ocr_pages']
         read_only_fields = ['original_name', 'size', 'sha256', 'summary', 'status', 'error', 'analysed_by', 'analysed_at', 'ocr_pages']
@@ -271,7 +308,7 @@ class KnowledgeViewSet(viewsets.ModelViewSet):
         q = (self.request.query_params.get('q') or '').strip()
         for w in q.split()[:8]:
             qs = qs.filter(Q(title__icontains=w) | Q(text__icontains=w) | Q(summary__icontains=w) | Q(authors__icontains=w))
-        return qs.defer('text')
+        return qs.select_related('group').defer('text')
 
     def create(self, request, *args, **kwargs):
         _admin(request)
@@ -281,14 +318,19 @@ class KnowledgeViewSet(viewsets.ModelViewSet):
             raise ValidationError({'file': 'Choose a file (PDF, Word, text or a scan), or paste the text.'})
         if up and up.size > MAX_UPLOAD:
             raise ValidationError({'file': 'Larger than 100 MB.'})
-        project = None
-        if d.get('project'):
+        project, group = None, None
+        if d.get('project') == 'group':                            # the uploader's research group's library
+            from .models import ResearchGroup, group_of
+            group = ResearchGroup.objects.filter(pk=group_of(request.user)).first()
+            if group is None:
+                raise ValidationError({'project': 'You are in no research group: choose the whole lab or a project.'})
+        elif d.get('project'):
             project = Project.objects.filter(pk=d['project']).first()
             if project is None:
                 raise ValidationError({'project': 'No such project.'})
         data = up.read() if up else b''
         name = os.path.basename(up.name) if up else ''
-        doc = KnowledgeDoc(project=project, title=(d.get('title') or os.path.splitext(name)[0] or 'Untitled')[:400],
+        doc = KnowledgeDoc(project=project, group=group, title=(d.get('title') or os.path.splitext(name)[0] or 'Untitled')[:400],
                            kind=d.get('kind') if d.get('kind') in dict(KnowledgeDoc.KINDS) else 'paper',
                            authors=(d.get('authors') or '')[:400], doi=(d.get('doi') or '')[:200],
                            year=int(d['year']) if str(d.get('year') or '').isdigit() else None,
@@ -422,6 +464,150 @@ def related(request):
     return Response(out[:10])
 
 
+# ---------------------------------------------------------------------------------- procedures into the notebook
+def procedure_blocks(doc, proc):
+    """A library procedure as text for an entry: the procedure quoted (as the document wrote it), its conditions and
+    yield, and where it comes from."""
+    def para(text, italic=False):
+        node = {'type': 'text', 'text': text}
+        if italic:
+            node['marks'] = [{'type': 'italic'}]
+        return {'type': 'paragraph', 'content': [node]} if text else {'type': 'paragraph'}
+    quote = [para(t.strip()) for t in re.split(r'\n{2,}', proc.get('text') or proc.get('title') or '') if t.strip()]
+    extra = '; '.join(x for x in (f"conditions: {proc['conditions']}" if proc.get('conditions') else '',
+                                    f"yield: {proc['yield']}" if proc.get('yield') else '') if x)
+    if extra:
+        quote.append(para(extra[0].upper() + extra[1:] + '.', italic=True))
+    where = f'From the library: {doc.title}' + (f' ({doc.year})' if doc.year else '') + f', “{proc.get("title", "")}”'
+    if proc.get('checked') is False:
+        where += ' (the AI listed it, but it was not found in the document: check it)'
+    return [{'type': 'blockquote', 'content': quote or [para('')]}, para(where, italic=True)]
+
+
+UNITS = {'kg': ('mass', 1e3), 'g': ('mass', 1), 'mg': ('mass', 1e-3), 'µg': ('mass', 1e-6), 'μg': ('mass', 1e-6),
+         'mol': ('moles', 1), 'mmol': ('moles', 1e-3), 'µmol': ('moles', 1e-6), 'μmol': ('moles', 1e-6),
+         'l': ('volume', 1e3), 'ml': ('volume', 1), 'µl': ('volume', 1e-3), 'μl': ('volume', 1e-3)}
+AMOUNT = re.compile(r'(\d+(?:[.,]\d+)?)\s*(kg|mg|µg|μg|g|mmol|µmol|μmol|mol|mL|µL|μL|L|equiv)\b\.?', re.I)
+
+
+def amounts_of(text, name):
+    """What a procedure says of one compound: the bracket after its name ("2-bromoaniline (860 mg, 5.00 mmol)",
+    "acetone (4.60 mL, 62.6 mmol)", "NH4OH (5 equiv)"), as {mass: g, moles: mol, volume: mL, equiv}."""
+    if not name or len(name) < 2:
+        return {}
+    flat = re.sub(r'(?<=[\w,)\]])- (?=\w)', '-', re.sub(r'\s+', ' ', text))    # "2,4- dimethylpyrrole": split at a line end
+    m = re.search(r'(?<![\w-])' + re.escape(re.sub(r'\s+', ' ', name)) + r'(?:\s+\d{1,2}[.-]?\d{0,3}[a-z]?)?\s*\(([^()]{3,120})\)', flat, re.I)
+    if not m:
+        return {}
+    out = {}
+    for value, unit in AMOUNT.findall(m.group(1)):
+        v = float(value.replace(',', '.'))
+        if unit.lower() == 'equiv':
+            out.setdefault('equiv', v)
+        else:
+            kind, factor = UNITS[unit.lower()]
+            if unit.lower() == 'l' and v > 5:                  # "11 L": a µL whose µ the PDF lost, not 11 litres
+                continue
+            out.setdefault(kind, v * factor)
+    return out
+
+
+def product_amount(text):
+    """The product's measured mass where the procedure gives it with its yield: "(218 mg, 78%)", "Isolated yield:
+    0.027 g (0.11 mmol, 38%)" -> {measured: g}."""
+    flat = re.sub(r'\s+', ' ', text)
+    m = (re.search(r'(?:[Ii]solated yield|[Yy]ield|[Rr]endimento):?\s*(\d+(?:[.,]\d+)?)\s*(mg|g)\b', flat)
+         or re.search(r'\((?:[^()\d][^()]{0,60}?,\s*)?(\d+(?:[.,]\d+)?)\s*(mg|g)\b[^()%]{0,40}?\d{1,3}(?:[.,]\d)?\s*%\)', flat))
+    # the second also takes "(phenylhydroxylamine-betaxanthin, 3.8 mg, 50%)": another name for it first
+    if not m:
+        return {}
+    return {'measured': float(m.group(1).replace(',', '.')) * UNITS[m.group(2).lower()][1]}
+
+
+def _proc_hit(d, i, proc, why=''):
+    """A procedure as the notebook offers it: its text (quoted), and its compounds with what is known of each (the
+    structure from OPSIN, the amounts the text gives), so an entry can draw the reaction and fill its table."""
+    text = proc.get('text') or ''
+    structures = [dict(name=c.get('name', ''), role=c.get('role', ''), smiles=c.get('smiles', ''), inchikey=c.get('inchikey', ''),
+                       amounts=amounts_of(text, c.get('name', '')) if c.get('role') != 'product' else product_amount(text))
+                  for c in proc.get('compounds', [])][:12]
+    return dict(doc=_doc_ref(d, why), index=i, title=proc.get('title', ''), yield_=proc.get('yield', ''),
+                conditions=proc.get('conditions', ''), checked=proc.get('checked', True), text=text[:1200],
+                compounds=[c.get('name', '') for c in proc.get('compounds', [])][:8], structures=structures,
+                blocks=procedure_blocks(d, proc))
+
+
+@api_view(['GET'])
+def procedures(request):
+    """Procedures of the library one may read: ?q= words (in their titles, text and compounds), or ?experiment= the
+    ones about that entry's compounds (when no words are given)."""
+    q = (request.query_params.get('q') or '').strip().lower()
+    words = [w for w in re.findall(r'[\w-]{3,}', q) if w not in STOP][:8]
+    docs = list(visible_docs(request.user))
+    hits = []
+    if words:
+        for d in docs:
+            for i, proc in enumerate((d.extracted or {}).get('procedures', [])):
+                hay = ' '.join([proc.get('title', ''), proc.get('text', ''), proc.get('conditions', ''),
+                                ' '.join(c.get('name', '') for c in proc.get('compounds', []))]).lower()
+                n = sum(1 for w in words if w in hay)
+                if n:
+                    hits.append((n + (2 if all(w in proc.get('title', '').lower() for w in words) else 0), d, i, proc))
+        hits.sort(key=lambda h: -h[0])
+        return Response([_proc_hit(d, i, proc) for _n, d, i, proc in hits[:30]])
+    e = Experiment.objects.filter(pk=request.query_params.get('experiment'), project__in=visible_projects(request.user)).first()
+    if e is None:
+        return Response([])
+    keys = {m.get('inchikey', '').split('-')[0] for m in e.molecules or [] if m.get('inchikey')}
+    keys |= {s.inchikey.split('-')[0] for s in e.samples.all() if s.inchikey}
+    keys.discard('')
+    names = [_norm(s.name) for s in e.samples.all() if s.name] + [_norm(m.get('name', '')) for m in e.molecules or [] if m.get('name')]
+    out = []
+    for d in docs:
+        for i, proc in enumerate((d.extracted or {}).get('procedures', [])):
+            hit = [c['name'] for c in proc.get('compounds', []) if c.get('inchikey', '').split('-')[0] in keys
+                   or _named(c.get('name', ''), names)]
+            if hit:
+                out.append(_proc_hit(d, i, proc, f'same compound: {", ".join(sorted(set(hit))[:3])}'))
+    return Response(out[:20])
+
+
+@api_view(['POST'])
+def start_entry(request, pk):
+    """{procedure: index, project}: a new entry of today in the project, with the usual sections and the library
+    procedure quoted in its Procedure section (to repeat or adapt it)."""
+    from .permissions import can_write
+    from .textutil import plain_text, update_links
+    from .views import TEMPLATE_SECTIONS, template_body
+    d = visible_docs(request.user).filter(pk=pk).first()
+    if d is None:
+        raise NotFound()
+    procs = (d.extracted or {}).get('procedures', [])
+    try:
+        proc = procs[int(request.data.get('procedure'))]
+    except (TypeError, ValueError, IndexError):
+        raise ValidationError({'procedure': 'No such procedure in the document.'})
+    project = visible_projects(request.user).filter(pk=request.data.get('project')).first()
+    if project is None or not can_write(request.user, project):
+        raise ValidationError({'project': 'Choose a project you write in.'})
+    body = template_body()
+    content = body['content']
+    at = next((k for k, n in enumerate(content) if n.get('type') == 'heading'
+               and (n.get('content') or [{}])[0].get('text') == TEMPLATE_SECTIONS[2]), len(content) - 1)
+    content[at + 1:at + 2] = procedure_blocks(d, proc) + [{'type': 'paragraph'}]
+    e = Experiment.create_next(project, title=(re.sub(r'^\s*\d{1,2}(?:\.\d{1,2}){0,3}\.?\s+(?=\D)', '', proc.get('title') or '') or d.title)[:300], created_by=request.user, body=body,
+                               status=Experiment.DRAFT)
+    e.text = plain_text(e.body)
+    e.save(update_fields=['text'])
+    update_links(e)
+    audit(request.user, 'entry created', experiment=e, version=e.version, title=e.title, from_library=d.title,
+          procedure=proc.get('title', ''))
+    hit = _proc_hit(d, int(request.data.get('procedure')), proc)          # its compounds: the page draws the reaction
+    return Response(dict(entry=e.id, code=e.code, version=e.version, structures=hit['structures'], conditions=hit['conditions'],
+                         text=hit['text']),
+                    status=status.HTTP_201_CREATED)
+
+
 def _norm(name):
     """'Methyl 4-nitrobenzoate (2a), after work-up' -> 'methyl 4 nitrobenzoate 2a after work up'."""
     return ' ' + re.sub(r'[^a-z0-9]+', ' ', name.lower()).strip() + ' '
@@ -504,7 +690,9 @@ def ask(request):
 
 @api_view(['GET'])
 def settings_view(request):
+    from .known import pubchem_on
     from .models import keeps_library
     from .pdf_markdown import ocr_available
     return Response(dict(ai=ai_on(), provider=provider() if ai_on() else None, model=model_name() if ai_on() else None,
-                         admin=keeps_library(request.user), ocr=ocr_available()))
+                         admin=keeps_library(request.user), ocr=ocr_available(), pubchem=pubchem_on(),
+                         figures=bool(os.environ.get('STRUCTURE_READER_URL', ''))))

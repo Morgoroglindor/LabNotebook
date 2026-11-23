@@ -3,7 +3,8 @@ text cuts sentences, names and NMR data at each line end), headings marked, tabl
 headers, footers and page numbers left out. The AI reads such text far better (13/13 against 12/13 questions on three
 ACS supporting-information files with the earlier reader).
 
-Built on pdfminer.six (MIT), which gives each character's position, size and font; the layout is worked out here:
+The characters (position, size, weight, font) come from pdfium, Chrome's PDF engine (pypdfium2, BSD/Apache): about
+50 times faster than pdfminer.six (MIT), which stays as the fallback (READER=pdfminer). The layout is worked out here:
   lines   -> rows (lines side by side on one baseline: a table row, or a label and its text)
   rows    -> columns (a page set in two columns is read left column first)
   rows    -> paragraphs: a new one at a larger gap, an indented first line, after a short line that ends a sentence,
@@ -34,7 +35,7 @@ OCR_DPI = 300
 OCR_LANGUAGES = os.environ.get('OCR_LANGUAGES', 'eng+por')
 OCR_MAX_PAGES = 500
 
-LIGATURES = str.maketrans({'ﬀ': 'ff', 'ﬁ': 'fi', 'ﬂ': 'fl', 'ﬃ': 'ffi', 'ﬄ': 'ffl', 'ﬅ': 'st', '\xad': '', ' ': ' '})
+LIGATURES = str.maketrans({'\ufffe': '-', '\u0002': '-', 'ﬀ': 'ff', 'ﬁ': 'fi', 'ﬂ': 'fl', 'ﬃ': 'ffi', 'ﬄ': 'ffl', 'ﬅ': 'st', '\xad': '', ' ': ' '})
 PAGE_NUMBER = re.compile(r'^(?:page\s*)?(?:S\s?[-–]?\s?)?\d{1,4}(?:\s*(?:of|/)\s*\d{1,4}|\s+\d{1,4})?$', re.I)
 SENTENCE_END = re.compile(r'[.:;!?)\]]$')
 
@@ -174,9 +175,8 @@ def ocr_available():
     return shutil.which('tesseract') is not None
 
 
-def to_markdown(data, ocr=None, info=None):
-    """The PDF (bytes) as Markdown text. ocr: None (never), 'auto' (the scanned pages, when most pages are scanned) or
-    'all' (every scanned page). info, if given, gets pages, scanned (pages that look scanned) and ocr_pages."""
+def _pdfminer_pages(data):
+    """[height, width, lines, looks scanned] per page, by pdfminer.six (the slower reader, kept as the fallback)."""
     from pdfminer.high_level import extract_pages
     from pdfminer.layout import LAParams
     params = LAParams(line_margin=0.3, char_margin=3.0, word_margin=0.15, boxes_flow=None)
@@ -184,6 +184,180 @@ def to_markdown(data, ocr=None, info=None):
     for page in extract_pages(io.BytesIO(data), laparams=params):
         lines = _lines(page)
         raw.append([page.height, page.width, lines, sum(len(l.text) for l in lines) < 30 and any(_has_image(i) for i in page)])
+    return raw
+
+
+def _join_marks(lines):
+    """pdfium puts a sub- or superscript drawn apart (a footnote mark, the charge of "NTf2⁻", "R²"), and the full stop
+    after one, on a line of its own: such a short line is joined to the line it touches."""
+    small = [l for l in lines if len(l.text) <= 3 and not l.text.isspace()]
+    if not small:
+        return lines
+    out = [l for l in lines if l not in small]
+    for m in small:
+        best = None
+        for l in out:
+            mark = m.size < 0.85 * l.size or m.text in '.,;:)]'            # (a full stop after a superscript too)
+            if l.size and mark and min(l.y1, m.y1) - max(l.y0, m.y0) > -0.25 * l.size:
+                if -0.6 * l.size <= m.x0 - l.x1 <= 0.6 * l.size:
+                    best = (l, 'after')
+                elif -0.6 * l.size <= l.x0 - m.x1 <= 0.6 * l.size:
+                    best = (l, 'before')
+                if best:
+                    break
+        if best is None:
+            out.append(m)
+            continue
+        l, where = best
+        l.text = l.text + m.text if where == 'after' else m.text + l.text
+        l.x0, l.x1 = min(l.x0, m.x0), max(l.x1, m.x1)
+    return out
+
+
+def _pdfium_pages(data):
+    """[height, width, lines, looks scanned] per page, by pdfium: each character with its box, baseline, size, weight
+    and font, in the order the page draws them (with its line breaks). Lines are cut at those breaks, where the
+    baseline jumps (another line: not a sub- or superscript, which are smaller) and at wide gaps (the gutter between
+    columns, table cells). Text drawn inside a figure (a scheme pasted as an object smaller than the page) is left
+    out, as pdfminer did."""
+    import ctypes
+    import pypdfium2 as pdfium
+    import pypdfium2.raw as R
+    pdf = pdfium.PdfDocument(data)
+    buf = ctypes.create_string_buffer(256)
+    flags = ctypes.c_int()
+    l, b, r, t = (ctypes.c_double() for _ in range(4))
+    ox, oy = ctypes.c_double(), ctypes.c_double()
+    mtx = R.FS_MATRIX()
+    raw = []
+    try:
+        for i in range(len(pdf)):
+            page = pdf[i]
+            width, height = page.get_size()
+            # the objects drawn as a whole (figures, or a page or text box drawn as one): which text belongs to which
+            figures, image, member, current = [], False, {}, None
+            for obj in page.get_objects(max_depth=15):
+                kind = R.FPDFPageObj_GetType(obj.raw)
+                if kind == R.FPDF_PAGEOBJ_IMAGE:
+                    image = True
+                if obj.level == 0:
+                    current = None
+                    if kind == R.FPDF_PAGEOBJ_FORM:
+                        figures.append(obj)
+                        current = len(figures) - 1
+                elif current is not None and kind == R.FPDF_PAGEOBJ_TEXT:
+                    member[ctypes.cast(obj.raw, ctypes.c_void_p).value] = current
+            tp = page.get_textpage()
+            n = tp.count_chars()
+            lines, seg = [], []                                   # seg: (char, x0, x1, y0, y1, baseline, size, bold)
+
+            def flush():
+                chars = [c for c in seg if c[0].strip()]
+                if chars:
+                    sizes = Counter(round(c[6] * 2) / 2 for c in chars)
+                    size = sizes.most_common(1)[0][0]
+                    letters = [c for c in chars if c[0].isalpha()]
+                    bold = bool(letters) and sum(c[7] for c in letters) >= 0.9 * len(letters)
+                    out, prev, spaced = [], None, False
+                    for c in seg:
+                        if not c[0].strip():
+                            spaced = True
+                            continue
+                        if prev is not None:
+                            gap, unit = c[1] - prev[2], max(max(c[6], prev[6]), 1)
+                            small = min(c[6], prev[6]) < 0.8 * unit       # a sub- or superscript next to it
+                            if (spaced and not (small and gap < 0.25 * unit)) or (not spaced and gap > 0.4 * unit):
+                                out.append(' ')                   # ("¹H": no space; "butane (1)": a space pdfium left out)
+                        out.append(c[0])
+                        prev, spaced = c, False
+                    txt = ''.join(out).translate(LIGATURES)
+                    txt = re.sub(r'\s+', ' ', txt).strip()
+                    txt = re.sub(r'(?:\s?\.){4,}\s?', ' … ', txt)
+                    if txt:
+                        lines.append(Line(min(c[1] for c in chars), max(c[2] for c in chars), min(c[3] for c in chars),
+                                          max(c[4] for c in chars), txt, size, bold))
+                seg.clear()
+
+            items = []                                            # pass 1: the characters; '\n' a break, ' ' a space
+            for k in range(n):
+                u = R.FPDFText_GetUnicode(tp.raw, k)                 # (the text string does not line up with the indexes)
+                ch = chr(u) if 0 < u < 0xD800 or 0xE000 <= u < 0x110000 else ''
+                if ch in '\r\n':
+                    if items and items[-1] != '\n':
+                        items.append('\n')
+                    continue
+                if not ch.strip():
+                    items.append(' ')
+                    continue
+                if R.FPDFText_IsGenerated(tp.raw, k) == 1:
+                    continue
+                R.FPDFText_GetCharBox(tp.raw, k, l, r, b, t)
+                R.FPDFText_GetCharOrigin(tp.raw, k, ox, oy)
+                fig = member.get(ctypes.cast(R.FPDFText_GetTextObject(tp.raw, k), ctypes.c_void_p).value) if member else None
+                # the size as drawn: the font's nominal size times the character's vertical scale (many PDFs set the
+                # size to 1 and scale by the text matrix); a character's box would depend on each font file's metrics
+                R.FPDFText_GetMatrix(tp.raw, k, mtx)
+                scale = (mtx.c * mtx.c + mtx.d * mtx.d) ** 0.5 or 1.0
+                size = round((R.FPDFText_GetFontSize(tp.raw, k) or 10.0) * scale, 1)
+                ln = R.FPDFText_GetFontInfo(tp.raw, k, buf, 256, ctypes.byref(flags))
+                name = buf.raw[:max(0, ln - 1)].decode('latin-1')
+                bold = R.FPDFText_GetFontWeight(tp.raw, k) >= 600 or _is_bold(name)
+                items.append((ch, l.value, r.value, b.value, t.value, oy.value, size, bold, fig))
+            # text inside a figure object is left out (scheme labels, a spectrum's peaks and axes), unless it reads like
+            # prose (some PDFs draw the whole page, or a text box, as one object)
+            kept = set()
+            for j in range(len(figures)):
+                inside = ''.join(c[0] if isinstance(c, tuple) and c[8] == j else ' ' for c in items)
+                tokens, words = inside.split(), re.findall(r'[A-Za-zÀ-ÿ]{4,}', inside)
+                if len(inside.strip()) > 300 and len(words) >= 0.4 * max(1, len(tokens)):
+                    kept.add(j)
+            main = None                                           # (baseline, size) of the line's normal characters
+            for c in items:                                       # pass 2: lines
+                if c == '\n':
+                    flush()
+                    main = None
+                    continue
+                if c == ' ':
+                    if seg:
+                        seg.append((' ', 0, 0, 0, 0, 0, 0, False, None))
+                    continue
+                if c[8] is not None and c[8] not in kept:
+                    continue
+                size, oy_value = c[6], c[5]
+                if seg and main is not None:
+                    last = next((x for x in reversed(seg) if x[0].strip()), None)
+                    comparable = 0.8 * main[1] <= size <= 1.25 * main[1]      # not a sub- or superscript (or its line)
+                    jump = comparable and abs(oy_value - main[0]) > 0.7 * main[1]
+                    gap = last is not None and c[1] - last[2] > 1.2 * max(size, 4)
+                    back = last is not None and c[2] < last[1] - 2 * max(size, 4) and abs(oy_value - main[0]) < 0.3 * main[1]
+                    if jump or gap or back:
+                        flush()
+                        main = None
+                seg.append(c)
+                if main is None or size > 1.1 * main[1]:          # the line's normal size and baseline (not a superscript's)
+                    main = (oy_value, size)
+            flush()
+            tp.close()
+            page.close()
+            lines = _join_marks(lines)
+            raw.append([height, width, lines, sum(len(x.text) for x in lines) < 30 and image])
+    finally:
+        pdf.close()
+    return raw
+
+
+def to_markdown(data, ocr=None, info=None):
+    """The PDF (bytes) as Markdown text. ocr: None (never), 'auto' (the scanned pages, when most pages are scanned) or
+    'all' (every scanned page). info, if given, gets pages, scanned (pages that look scanned) and ocr_pages."""
+    engine = os.environ.get('READER', 'pdfium')
+    raw = None
+    if engine != 'pdfminer':
+        try:
+            raw = _pdfium_pages(data)
+        except ImportError:
+            raw = None
+    if raw is None:
+        raw = _pdfminer_pages(data)
     scanned = [i for i, r in enumerate(raw) if r[3]]
     if info is not None:
         info.update(pages=len(raw), scanned=len(scanned), ocr_pages=0)
@@ -198,7 +372,7 @@ def to_markdown(data, ocr=None, info=None):
     for height, width, lines, _scan in raw:
         rows, two = _layout(lines, width)
         pages.append((height, width, rows, two))
-    return _markdown(pages)
+    return rejoin(_markdown(pages))
 
 
 def image_markdown(data, name):
@@ -211,7 +385,7 @@ def image_markdown(data, name):
             f.write(data)
         lines, height, width = _tesseract(path)
     rows, two = _layout(lines, width)
-    return _markdown([(height, width, rows, two)])
+    return rejoin(_markdown([(height, width, rows, two)]))
 
 
 def ocr_pages(data, indices, normal=10.0):
@@ -325,6 +499,21 @@ OCR_FIXES = [
 def _fix_ocr(text):
     for pattern, repl in OCR_FIXES:
         text = re.sub(pattern, repl, text)
+    return text
+
+
+SPLIT = re.compile(r'(?m)^(#{1,6} )?([^|#\n][^\n]*?[\w)\]]-)\n\n(#{1,6} )?([a-z][^\n]*)$')
+
+
+def rejoin(text):
+    """A line broken at a hyphen across two blocks joined again: a compound's name in a heading that wraps
+    ("9.2 1,5-Bis(3-methoxyphenyl)penta-1,4-dien-3-" + "### one, Compound 1-53") is one heading, so its name and its
+    label stand together."""
+    for _ in range(3):
+        new = SPLIT.sub(lambda m: (m.group(1) or m.group(3) or '') + m.group(2) + m.group(4), text)
+        if new == text:
+            break
+        text = new
     return text
 
 

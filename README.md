@@ -212,8 +212,34 @@ the lab's own programs:
 - **Bench mode** (📱 Bench on an entry): big buttons for a phone at the bench, gloves on: its timers, checklist, a
   photo, a quick note with the time. **Dictation** (🎤, off until turned on in Your account): the browser's own speech
   recognition, which sends the sound to its maker (Google, Apple); the notebook only gets the text.
-- **Library** (📚 in the top bar): the lab's past papers, theses, procedures and notes, added by administrators (PDF,
-  Word or text; for the whole lab or one project's members). Their text is read and searched; an entry shows the
+- **Library** (📚 in the top bar): the lab's past papers, theses, procedures and notes, added by PIs, lab managers
+  and administrators (PDF, Word, text or scans; for the whole lab, one research group — its group library — or one
+  project's members). A procedure read from a document goes into the notebook: **＋ New entry from this** (a page of
+  today with the procedure quoted in its Procedure section, and where it comes from), or, on an entry, **📚
+  Procedures from the library** (those about its compounds, or found by words), inserted where the cursor is. When its
+  compounds have structures (OPSIN reads systematic names), the reaction is drawn in Kekulex too — reactants, the arrow
+  with the reagents above and the conditions below, products — and the stoichiometry table is filled with the amounts
+  the text gives (mass, moles, volume, equivalents, the product's mass); an entry that already has a drawing asks
+  first. Portuguese and Spanish names are put into English for OPSIN by rule ("ácido p-toluenosulfônico" ->
+  p-toluenesulfonic acid; a translation OPSIN cannot parse gives nothing). A compound whose name OPSIN cannot read (betalamic acid, BeetBlue, "3a") gets its structure under **⌬
+  Structures** in the Library: PIs and lab managers give it once (a SMILES or a systematic name) and every procedure
+  naming it, in any document, has it. Two optional helpers make suggestions there, to be accepted or not: the
+  **structure reader** (`structures/`, MolScribe on the CPU, `docker compose --profile structures up -d --build` and
+  `STRUCTURE_READER_URL=http://structures:8010` in .env; about 2 GB; `tools/lan/tunnel.ps1` starts it when .env names
+  it) reads the structures drawn in a PDF's figures (**⌬ Read structures from its figures** on a document, about 30 s
+  for a paper) and pairs each with the name printed nearest to it, or the label or abbreviation the paper defines for
+  it ("betalamic acid (HBt)", "OxiBeet (3)"; OCR for figures that are pictures); catalysts and solvents are not looked
+  for, and a drawing that is already another compound of the paper is not taken for a second one. Drawings in a row
+  with no names beside them are paired with the names their caption lists in the same order ("Figura 6. … de Pyr-Bx,
+  Ala-Bx, Phe-Bx …"), but only where a formula confirms it. A reading is checked against a formula the text prints
+  after the name (an HRMS table: "| Ala-Bx | C12H15N2O6+ |"), a product's HRMS, or, without one, what its reactants
+  make (less water); one that contradicts it is dropped, and the Library marks each suggestion "✓ formula agrees" or
+  "⚠ not checked" (compare those with the drawing shown beside them). Tested on the BeetBlue and OxiBeet papers (all
+  three structures right) and a betaxanthin thesis (eight confirmed, one unchecked misreading); a
+  drawn ion or salt is stored as the neutral compound (BeetBlue's iminium, OxiBeet·HCl as its nitrone). Its own
+  checks: `docker compose exec structures python test_app.py`. And a **PubChem** look-up by name
+  (`PUBCHEM_LOOKUP=on`; only the name is sent, to the NIH). Their text is
+  read and searched; an entry shows the
   documents it relates to (the same compound, or its words). See *The AI assistant* below for having a model read them.
 - **Automatic checks**: `.github/workflows/checks.yml` runs the backend tests, the type check / build and the browser
   tests on GitHub at every push.
@@ -411,11 +437,15 @@ docker compose exec ollama ollama pull qwen3:14b
 cannot run it usefully (a 14B model on a CPU takes many minutes per answer): there, use Claude, or leave the AI off.
 How the library reads a document:
 
-- **Markdown first**, by the notebook's own reader (`backend/notebook/pdf_markdown.py`, on pdfminer.six, MIT): it
-  takes each character's position, size and font from the PDF and rebuilds paragraphs whole (a PDF stores lines),
+- **Markdown first**, by the notebook's own reader (`backend/notebook/pdf_markdown.py`): it takes each character's
+  position, size, weight and font from the PDF (by pdfium, Chrome's PDF engine, through pypdfium2; pdfminer.six is the
+  fallback, `READER=pdfminer`) and rebuilds paragraphs whole (a PDF stores lines),
   headings, tables, and two-column pages in reading order; it leaves out running heads, footers, page numbers and the
   atom labels of drawn schemes, and mends words broken at line ends while keeping the hyphens of chemical names
-  ("tetrahydro-2H-" + "thiopyran"). About 1 s for a 10-page paper, 10–20 s for a 100-page SI.
+  ("tetrahydro-2H-" + "thiopyran"); sub- and superscripts stay in their word ("NTf2−", "1H"), and text drawn
+  inside figures (scheme labels, a spectrum's peaks) is left out unless it reads like prose. About 0.1 s for a
+  10-page paper, under 1 s for a 100-page SI (pdfminer took 10–15 s); on nine test PDFs the two readers give the same
+  words (99.7–100 %). Word files are read in their order, with headings marked and tables in place.
 - **Scans** (old theses, printed procedures, photos of pages): pages that are pictures with no text are read by OCR,
   with Tesseract (Apache licence, in the Docker image; English and Portuguese, `OCR_LANGUAGES=eng+por`). Each page is
   drawn by pypdfium2 (BSD/Apache), Tesseract gives its words with their positions, and they go through the same layout

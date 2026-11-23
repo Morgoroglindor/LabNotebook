@@ -5,6 +5,15 @@ pytest.importorskip('pdfminer')
 from notebook.pdf_markdown import to_markdown  # noqa: E402
 
 
+@pytest.fixture(autouse=True, params=['pdfium', 'pdfminer'])
+def reader(request, monkeypatch):
+    """Every test with both readers: pdfium (the default, fast) and pdfminer (the fallback)."""
+    if request.param == 'pdfium':
+        pytest.importorskip('pypdfium2')
+    monkeypatch.setenv('READER', request.param)
+    return request.param
+
+
 def make_pdf(pages):
     """A PDF of letter pages; each page a list of (x, y, size, bold, text). Helvetica, so no font files are needed."""
     objs = ['<< /Type /Catalog /Pages 2 0 R >>', None,
@@ -72,3 +81,31 @@ def test_a_table_stays_a_table():
     lines = [(x, 600 - 16 * r, 10, False, cell) for r, row in enumerate(rows) for x, cell in zip((72, 200, 330), row)]
     md = to_markdown(make_pdf([[(72, 650, 10, False, 'Table S1. Effect of the catalyst.'), *lines]]))
     assert '| entry | catalyst | yield |' in md and '| 2 | FeBr2 | 62% |' in md
+
+
+def test_a_word_file_in_its_order(reader):
+    import io
+    import docx
+    from notebook.views_knowledge import docx_markdown
+    d = docx.Document()
+    d.add_heading('Experimental part', level=1)
+    d.add_paragraph('Methyl benzoate (2a). Benzoic acid (1.22 g) in MeOH was heated.')
+    t = d.add_table(rows=2, cols=3)
+    for cell, text in zip(t.rows[0].cells + t.rows[1].cells, ['entry', 'catalyst', 'yield', '1', 'H2SO4', '81%']):
+        cell.text = text
+    d.add_paragraph('The ester was distilled.')
+    buf = io.BytesIO()
+    d.save(buf)
+    md = docx_markdown(buf.getvalue())
+    assert md.startswith('# Experimental part\n\nMethyl benzoate (2a).')
+    assert md.index('| entry | catalyst | yield |') < md.index('The ester was distilled.')     # the table in its place
+    assert '| 1 | H2SO4 | 81% |' in md
+
+
+def test_a_heading_broken_at_a_hyphen_is_one_heading_again():
+    from notebook.pdf_markdown import rejoin
+    text = ('9.2 1,5-Bis(3-methoxyphenyl)penta-1,4-dien-3-\n\n### one, Compound 1-53\n\nProcedure:\n\n'
+            '| a | b- |\n\n| c |\n\nA well-\n\nknown fact.\n\nEnd -\n\nmore')
+    out = rejoin(text)
+    assert '### 9.2 1,5-Bis(3-methoxyphenyl)penta-1,4-dien-3-one, Compound 1-53' in out
+    assert '| a | b- |\n\n| c |' in out and 'A well-known fact.' in out and 'End -\n\nmore' in out   # tables and dashes stay

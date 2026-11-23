@@ -45,6 +45,12 @@ if ($envText -match '(?m)^AI_ASSISTANT=(on|1|yes|true)\s*$' -and $envText -notma
     wsl.exe -d Debian -u root --cd "$project" -- docker compose --profile ai up -d ollama 2>&1 | Out-Null
     $ErrorActionPreference = 'Stop'
 }
+# the structure reader (structures drawn in the library's figures), when .env names it
+if ($envText -match '(?m)^STRUCTURE_READER_URL=\S') {
+    $ErrorActionPreference = 'Continue'
+    wsl.exe -d Debian -u root --cd "$project" -- docker compose --profile structures up -d --build structures 2>&1 | Out-Null
+    $ErrorActionPreference = 'Stop'
+}
 # a backend that was just rebuilt takes a few seconds to answer: wait for it before judging the link
 foreach ($i in 1..60) {
     Compose exec -T backend python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/auth/me/')" | Out-Null

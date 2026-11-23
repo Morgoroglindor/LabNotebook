@@ -742,7 +742,9 @@ class KnowledgeDoc(models.Model):
     summary and the procedures and compounds it describes, so newer entries are linked to it."""
     KINDS = [('paper', 'Paper'), ('thesis', 'Thesis or chapter'), ('procedure', 'Procedure'), ('notes', 'Notes'), ('other', 'Other')]
     project = models.ForeignKey(Project, on_delete=models.CASCADE, null=True, blank=True, related_name='knowledge',
-                                help_text='Only for this project\'s members; empty: the whole lab')
+                                help_text='Only for this project\'s members; empty: the whole lab (or the group, below)')
+    group = models.ForeignKey('ResearchGroup', on_delete=models.SET_NULL, null=True, blank=True, related_name='knowledge',
+                              help_text='Only for this research group (its library); empty: the whole lab')
     title = models.CharField(max_length=400)
     kind = models.CharField(max_length=12, choices=KINDS, default='paper')
     authors = models.CharField(max_length=400, blank=True)
@@ -765,3 +767,29 @@ class KnowledgeDoc(models.Model):
 
     class Meta:
         ordering = ['-year', 'title']
+
+
+class KnownStructure(models.Model):
+    """The lab's memory of what a compound's name means, for the names OPSIN cannot read (betalamic acid, BeetBlue,
+    "3a"): set by a person who keeps the library, or read from a figure or looked up in PubChem and then accepted.
+    Every procedure of the library that names the compound gets this structure, now and in documents read later."""
+    SOURCES = [('person', 'Set by a person'), ('figure', 'Read from a figure'), ('pubchem', 'PubChem'), ('name', 'From its name (OPSIN)')]
+    key = models.CharField(max_length=200, unique=True, help_text='The name in lower case, spaces squashed')
+    name = models.CharField(max_length=200)
+    smiles = models.TextField()
+    inchikey = models.CharField(max_length=27, blank=True)
+    source = models.CharField(max_length=10, choices=SOURCES, default='person')
+    note = models.CharField(max_length=300, blank=True, help_text='Where it comes from: "Figure 1, page 2; mass matches the HRMS"')
+    accepted = models.BooleanField(default=True, help_text='False: a suggestion (figure, PubChem) a person has not accepted yet')
+    doc = models.ForeignKey(KnowledgeDoc, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    picture = models.TextField(blank=True, help_text='For a structure read from a figure: the crop it was read from (data: URL)')
+    set_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['name']
+
+    @staticmethod
+    def key_of(name):
+        import re
+        return re.sub(r'\s+', ' ', str(name or '')).strip().lower()[:200]

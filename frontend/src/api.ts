@@ -3,7 +3,7 @@
 export type Role = 'owner' | 'member' | 'viewer'
 export interface ResearchGroup { id: number; name: string; people: number; projects: { id: number; code: string; name: string }[] }
 export type Category = 'admin' | 'pi' | 'lab_manager' | 'postdoc' | 'graduate' | 'technician' | 'undergraduate' | 'visitor'
-export interface User { id: number; username: string; name: string; is_staff: boolean; category: Category }
+export interface User { id: number; username: string; name: string; is_staff: boolean; category: Category; group?: number | null; group_name?: string | null }
 /** The positions in the lab, in order of seniority; what each may do is by right (as the backend's Profile). */
 export const CATEGORIES: [Category, string][] = [['admin', 'Admin'], ['pi', 'PI'], ['lab_manager', 'Lab manager'], ['postdoc', 'Postdoc'],
   ['graduate', 'Graduate'], ['technician', 'Technician'], ['undergraduate', 'Undergraduate'], ['visitor', 'Visitor']]

@@ -1,4 +1,4 @@
 Copied by tools/sync_kekulex.mjs from Kekulex_project/mobile/www
-version 0.9.0
-commit c9c88ae Merge the GitHub repository's README
+version 0.10.1
+commit 07b14d7 0.10.1: notebook links never send the access key to another server
 Do not edit: change Kekulex (or tools/kekulex_bridge.js), then run the sync again.
