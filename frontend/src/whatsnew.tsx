@@ -9,6 +9,7 @@ export interface Release { id: number; date: string; title: string; items: strin
 export const RELEASES: Release[] = [
   { id: 15, date: '2026-11-23', title: 'Projects shared from the start; project libraries for everyone in them', items: [
     '＋ New project → Shared with: two graduate students (or more) in one project from the start, as co-owners or members.',
+    '⌬ Structures: draw a compound in Kekulex right there (✎ Draw in Kekulex), add a compound of your own, or change a known one.',
     '📚 Graduate students, postdocs and technicians add papers and procedures to the library of a project they write in; the whole lab’s library stays with PIs and lab managers.',
   ] },
   { id: 14, date: '2026-11-23', title: 'Structures for every name in the library', items: [

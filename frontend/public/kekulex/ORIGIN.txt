@@ -1,4 +1,4 @@
 Copied by tools/sync_kekulex.mjs from Kekulex_project/mobile/www
 version 0.10.1
-commit 07b14d7 0.10.1: notebook links never send the access key to another server
+commit 98ac35c Web: formula texts drawn with subscripts, as on the desktop
 Do not edit: change Kekulex (or tools/kekulex_bridge.js), then run the sync again.

@@ -1008,6 +1008,10 @@ if (window.parent !== window) {
         };
         const row = list => list.forEach((smi, k) => { if (put(smi) && k < list.length - 1) { d.addText(x - gap / 2 - 0.15, 0.15, '+'); } });
         row(e.data.reactants || []);
+        if (e.data.arrow === false) {                    // structures only (a compound to edit): no arrow, no products
+          post({ type: 'built', id: e.data.id, sed: d.toDict(), molecules: molecules(d), missing });
+          return;
+        }
         // a label is a string or {text, formula}: formula draws its digits after a letter as subscripts (H2SO4), as the
         // desktop does; long labels go in lines of ~18 characters, cut at commas
         const wrap = list => list.filter(Boolean).flatMap(l => {

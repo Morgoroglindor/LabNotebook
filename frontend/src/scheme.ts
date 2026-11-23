@@ -33,7 +33,7 @@ export interface Built { sed: Record<string, unknown> | null; molecules: Molecul
 /** A text on the arrow; formula: its digits after a letter drawn as subscripts. */
 export type ArrowLabel = string | { text: string; formula: boolean }
 
-export function buildReaction(rx: { reactants: (string | ArrowLabel)[]; products: (string | ArrowLabel)[]; above: ArrowLabel[]; below: ArrowLabel[] }): Promise<Built> {
+export function buildReaction(rx: { reactants: (string | ArrowLabel)[]; products: (string | ArrowLabel)[]; above: ArrowLabel[]; below: ArrowLabel[]; arrow?: boolean }): Promise<Built> {
   return new Promise(resolve => {
     const frame = document.createElement('iframe')
     frame.src = '/kekulex/index.html'
@@ -52,4 +52,10 @@ export function buildReaction(rx: { reactants: (string | ArrowLabel)[]; products
     window.addEventListener('message', onMessage)
     document.body.append(frame)
   })
+}
+
+/** A structure (SMILES) as a Kekulex drawing, to open and edit (null when Kekulex cannot draw it). */
+export async function drawingOf(smiles: string): Promise<Record<string, unknown> | null> {
+  const built = await buildReaction({ reactants: [smiles], products: [], above: [], below: [], arrow: false })
+  return built.sed && built.molecules.length ? built.sed : null
 }

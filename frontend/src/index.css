@@ -790,3 +790,5 @@ tr.picked td { background: var(--accent-soft); }
 .structure-pair img { max-width: 260px; max-height: 180px; background: #fff; border-radius: 4px; }
 .structure-pic { display: inline-block; background: #fff; border-radius: 4px; line-height: 0; vertical-align: middle; }
 .set-structure { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; margin: .3rem 0; }
+.set-structure-box { display: grid; gap: .4rem; margin: .4rem 0; }
+.lib-structures .rule-title { display: flex; align-items: baseline; gap: .5rem; }

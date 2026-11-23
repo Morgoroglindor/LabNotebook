@@ -68,6 +68,8 @@ test('a day in the notebook: entry, text, sample, data, signature, search', asyn
   await page.getByPlaceholder('Crude product, fraction 3…').fill('crude product')
   await page.getByRole('button', { name: 'Add sample', exact: true }).click()
   await page.getByRole('link', { name: 'E2-001-1' }).click()
+  // the sample page loaded (a file set while it still renders is lost on a busy machine)
+  await expect(page.getByText('No data files yet.')).toBeVisible()
   await page.locator('input[type=file][multiple]').first().setInputFiles({ name: 'crude_uvvis.csv', mimeType: 'text/csv', buffer: spectrumCsv() })
   await expect(page.locator('.program.app-xp')).toBeVisible()
   await expect(page.locator('.program-name')).toContainText('Xpectra')
