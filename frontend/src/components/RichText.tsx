@@ -173,7 +173,7 @@ export default function RichText({ value, onChange, editable = true, experimentI
           <span className="muted small">Place in the text:</span>
           {datasets.map(d => (
             <button key={d.id} className="small" onClick={() => { c().insertContent([{ type: 'datasetEmbed', attrs: { id: d.id, name: d.original_name } }, { type: 'paragraph' }]).setMeta('userEdit', true).run(); setPickData(false) }}>
-              <span className={`app-dot ${d.technique === 'lc' ? 'lc' : d.status === 'parsed' ? 'xp' : 'none'}`} />{d.sample_code} · {d.original_name}
+              <span className={`app-dot ${d.technique === 'lc' ? 'lc' : d.status === 'parsed' ? 'xp' : 'none'}`} />{d.label} · {d.original_name}
             </button>
           ))}
         </div>

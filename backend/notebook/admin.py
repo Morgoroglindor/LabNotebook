@@ -58,7 +58,7 @@ class SampleAdmin(ReadOnlyAdmin):
 
 @admin.register(Dataset)
 class DatasetAdmin(ReadOnlyAdmin):
-    list_display = ['original_name', 'sample', 'technique', 'status', 'uploaded_by', 'uploaded_at']
+    list_display = ['original_name', 'experiment', 'sample', 'technique', 'status', 'uploaded_by', 'uploaded_at']
     list_filter = ['technique', 'status']
     search_fields = ['original_name', 'sha256']
 

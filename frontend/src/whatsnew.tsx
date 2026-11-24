@@ -7,6 +7,11 @@ import { useTitle } from './identity'
 export interface Release { id: number; date: string; title: string; items: string[] }
 
 export const RELEASES: Release[] = [
+  { id: 18, date: '2026-11-24', title: 'Data belongs to the entry', items: [
+    '📈 Drop instrument files straight on an entry: its new Data section keeps them, reads them and opens them there. No sample needed (say which one was measured, if you like).',
+    '⤒ A kind’s tab on the project’s Data uploads to an entry of that kind, or a new one made for the files.',
+    'A plain CSV whose column says Intensity, Emission, counts or CPS is read as fluorescence (λmax at its maximum).',
+  ] },
   { id: 17, date: '2026-11-24', title: 'Kinds of experiment: not only syntheses', items: [
     '🧫 Each entry is a kind of experiment — Synthesis, Assay, Spectroscopy, Electrochemistry, General, or your own — and has that kind’s sections: an assay has no reaction drawing, but a results table.',
     '📊 The project’s Data has a tab for each kind: its results (IC50, λmax, E1/2 …, sortable, exported as CSV) and its entries’ files. Owners add tabs and new kinds with their own columns.',

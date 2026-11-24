@@ -45,7 +45,7 @@ def save_derived(ds, result):
 
 def read_stored(ds_id):
     """Read a dataset's stored raw file (background thread, or read_pending)."""
-    ds = Dataset.objects.select_related('sample__project').get(pk=ds_id)
+    ds = Dataset.objects.select_related('project', 'experiment__project', 'sample__project').get(pk=ds_id)
     tmp = tempfile.mkdtemp(prefix='read_')
     try:
         path = os.path.join(tmp, ds.original_name)

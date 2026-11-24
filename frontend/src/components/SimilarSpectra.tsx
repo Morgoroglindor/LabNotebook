@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api } from '../api'
+import { api, dataHref } from '../api'
 import Chart from './Chart'
 import { figColors, useDark } from '../theme'
 
-interface Match { dataset: number; name: string; sample: number; sample_code: string; sample_name: string; technique: string; score: number; lambda_max: number; x: number[]; y: number[] }
+interface Match { dataset: number; name: string; sample: number | null; experiment: number | null; sample_code: string; sample_name: string; technique: string; score: number; lambda_max: number; x: number[]; y: number[] }
 interface Result { spectrum: { x: number[]; y: number[]; lambda_max: number } | null; matches: Match[]; compared?: number; note?: string }
 
 const norm = (y: number[]) => { const m = Math.max(...y.map(Math.abs)) || 1; return y.map(v => v / m) }
@@ -39,7 +39,7 @@ export default function SimilarSpectra({ id }: { id: number }) {
           <tbody>{r.matches.map(m => (
             <tr key={m.dataset}>
               <td><input type="checkbox" aria-label="Show in the plot" checked={shown.includes(m.dataset)} onChange={e => setShown(s => (e.target.checked ? [...s, m.dataset] : s.filter(x => x !== m.dataset)))} /></td>
-              <td><Link className="code" to={`/s/${m.sample}?d=${m.dataset}`}>{m.sample_code}</Link> {m.sample_name}</td>
+              <td><Link className="code" to={dataHref(m.dataset, m.sample, m.experiment)}>{m.sample_code}</Link> {m.sample_name}</td>
               <td className="small">{m.name}{m.technique === 'lc' && <span className="muted"> (PDA, main peak)</span>}</td>
               <td>{m.lambda_max.toFixed(0)} nm</td>
               <td><span className={`match ${m.score > 0.99 ? 'high' : m.score > 0.95 ? 'mid' : ''}`}>{(m.score * 100).toFixed(1)} %</span></td>

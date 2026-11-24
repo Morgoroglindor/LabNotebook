@@ -186,15 +186,26 @@ class ExperimentVersionSerializer(serializers.ModelSerializer):
 
 class DatasetListSerializer(serializers.ModelSerializer):
     uploaded_by = UserSerializer(read_only=True)
-    sample_code = serializers.CharField(source='sample.code', read_only=True)
+    sample_code = serializers.CharField(source='sample.code', read_only=True, default=None)
+    experiment = serializers.SerializerMethodField()
+    experiment_code = serializers.SerializerMethodField()
+    label = serializers.CharField(read_only=True)
     technique_label = serializers.CharField(source='get_technique_display', read_only=True)
     method_name = serializers.CharField(source='method.name', read_only=True, default=None)
 
     class Meta:
         model = Dataset
-        fields = ['id', 'sample', 'sample_code', 'original_name', 'size', 'sha256', 'technique', 'technique_label',
+        fields = ['id', 'project', 'experiment', 'experiment_code', 'label', 'sample', 'sample_code', 'original_name', 'size', 'sha256', 'technique', 'technique_label',
                   'reader', 'status', 'error', 'summary', 'notes', 'uploaded_by', 'uploaded_at', 'method', 'method_name']
         read_only_fields = fields
+
+    def get_experiment(self, d):
+        e = d.owner_experiment
+        return e.pk if e else None
+
+    def get_experiment_code(self, d):
+        e = d.owner_experiment
+        return e.code if e else None
 
 
 class DatasetSerializer(DatasetListSerializer):

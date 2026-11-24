@@ -22,6 +22,7 @@ import { drawable, reactionFromLibrary } from '../reaction_from_library'
 import { hasStampFor, outlineOf, type OutlineItem } from '../editor/nodes'
 import { useTitle } from '../identity'
 import type { Grid } from '../stoich'
+import EntryData from '../components/EntryData'
 
 // One entry, laid out as a page of a lab notebook: the day it was started (fixed; the title can change), the page
 // number, the author, the sections, and the signature lines at the foot. The side panel holds the outline (headings,
@@ -346,6 +347,8 @@ export default function ExperimentPage() {
             </section>
           )}
 
+          <EntryData experimentId={exp.id} samples={exp.samples} datasets={datasets} write={write} onChanged={loadSide} />
+
           <section className="sheet-section">
             <div className="section-head"><h2 className="rule-title">Notebook</h2>
               <span className="muted small">{write ? 'saved automatically · Ctrl+S saves now · paste or drop files · codes like BT-001 are links (Ctrl+click) · ' : ''}
@@ -368,7 +371,7 @@ export default function ExperimentPage() {
                 <button type="button" className="ghost" onClick={() => setNewSample(null)}>Cancel</button>
               </form>
             )}
-            {exp.samples.length === 0 ? <div className="empty small">No samples yet. Add the products and fractions you will analyse — their instrument files go on the sample's page, and can then be placed in the text (📈 Data).</div> : (
+            {exp.samples.length === 0 ? <div className="empty small">No samples yet. Add the products and fractions you will analyse, if you want to say which one a data file measured.</div> : (
               <table className="list">
                 <thead><tr><th>Code</th><th>Name</th><th>SMILES</th><th>Data files</th></tr></thead>
                 <tbody>{exp.samples.map(s => (

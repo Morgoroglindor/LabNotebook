@@ -209,14 +209,13 @@ class Sample(models.Model):
 
 
 def dataset_path(instance, filename):
-    """raw/<project>/<sample code>/<uuid>/<original name>: the original name is kept, the uuid keeps uploads apart."""
-    s = instance.sample
-    return f'raw/{s.project.code}/{s.code}/{uuid.uuid4().hex[:12]}/{os.path.basename(filename)}'
+    """raw/<project>/<entry or sample code>/<uuid>/<original name>: the original name is kept, the uuid keeps uploads
+    apart."""
+    return f'raw/{instance.owner_project.code}/{instance.label}/{uuid.uuid4().hex[:12]}/{os.path.basename(filename)}'
 
 
 def derived_path(instance, filename):
-    s = instance.sample
-    return f'derived/{s.project.code}/{s.code}/{uuid.uuid4().hex[:12]}.npz'
+    return f'derived/{instance.owner_project.code}/{instance.label}/{uuid.uuid4().hex[:12]}.npz'
 
 
 class Dataset(models.Model):
@@ -230,7 +229,12 @@ class Dataset(models.Model):
     PARSED, FAILED, STORED, READING = 'parsed', 'failed', 'stored', 'reading'
     STATUSES = [(PARSED, 'Read'), (FAILED, 'Could not be read'), (STORED, 'Stored only'), (READING, 'Being read')]
 
-    sample = models.ForeignKey(Sample, on_delete=models.PROTECT, related_name='datasets')
+    # A data file belongs to an entry of the notebook (the experiment it came from); the sample it measured, if any,
+    # is said too. Files uploaded before entries held data have their sample, and its entry.
+    project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name='datasets', null=True, blank=True)
+    experiment = models.ForeignKey(Experiment, on_delete=models.PROTECT, related_name='datasets', null=True, blank=True)
+    sample = models.ForeignKey(Sample, on_delete=models.PROTECT, related_name='datasets', null=True, blank=True,
+                               help_text='The sample measured (optional)')
     file = models.FileField(upload_to=dataset_path, max_length=500)
     original_name = models.CharField(max_length=255)
     size = models.BigIntegerField(default=0)
@@ -255,7 +259,22 @@ class Dataset(models.Model):
         ordering = ['-uploaded_at']
 
     def __str__(self):
-        return f'{self.original_name} ({self.sample.code})'
+        return f'{self.original_name} ({self.label})'
+
+    @property
+    def owner_project(self):
+        return self.project or (self.experiment.project if self.experiment_id else self.sample.project)
+
+    @property
+    def owner_experiment(self):
+        return self.experiment if self.experiment_id else (self.sample.experiment if self.sample_id else None)
+
+    @property
+    def label(self):
+        """Where it belongs, in one code: its sample's (BT-003-1), else its entry's (BT-003)."""
+        if self.sample_id:
+            return self.sample.code
+        return self.experiment.code if self.experiment_id else ''
 
 
 def attachment_path(instance, filename):
@@ -331,6 +350,8 @@ def audit(user, action, *, project=None, experiment=None, sample=None, dataset=N
     """Record one event; the project (and experiment) follow from the most specific record given."""
     if dataset is not None:
         sample = sample or dataset.sample
+        experiment = experiment or dataset.owner_experiment
+        project = project or dataset.owner_project
     if sample is not None:
         experiment = experiment or sample.experiment
         project = project or sample.project

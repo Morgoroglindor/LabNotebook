@@ -24,6 +24,8 @@ def visible_projects(user):
 def project_of(obj):
     if isinstance(obj, Project):
         return obj
+    if hasattr(obj, 'owner_project'):                         # a data file: its entry's project
+        return obj.owner_project
     if hasattr(obj, 'project'):
         return obj.project
     if hasattr(obj, 'sample'):

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, canWrite, formatDate, formatSize, type Dataset, type Project, type Sample } from '../api'
-import DatasetView, { programOf } from '../components/DatasetView'
+import DatasetView, { headline, programOf } from '../components/DatasetView'
 import { useTitle } from '../identity'
 import SampleFamily from '../components/SampleFamily'
 import { asHtml, asText, characterize, type CharLine } from '../characterize'
@@ -142,21 +142,6 @@ export default function SamplePage() {
 }
 
 /** One line per file in the list: what matters most for its kind. */
-function headline(d: Dataset) {
-  const s = d.summary
-  if (d.status === 'failed') return <span className="error">{d.error.slice(0, 120)}</span>
-  if (s.kind === 'chromatogram') {
-    const m = s.main_peak
-    return m ? `${s.peak_count} peaks · main ${m.rt.toFixed(2)} min, ${m.area_pct.toFixed(1)} % area${s.channel_nm ? ` at ${s.channel_nm} nm` : ''}` : 'no peaks found'
-  }
-  if (s.kind === 'spectra') {
-    const t = s.traces?.[0]
-    if (s.count === 1 && t?.lambda_max) return `λmax ${t.lambda_max.toFixed(1)} nm${t.excitation_nm ? ` (Ex ${t.excitation_nm} nm)` : ''}`
-    return `${s.count} spectra`
-  }
-  if (s.kind === 'kinetics') return `${s.count} kinetics columns`
-  return ''
-}
 
 /** The paragraph for a thesis or the SI, from this sample's data and structure: copied as text, or for Word (with
  *  sub- and superscripts and bold labels). Made again from the data each time, so it always matches it. */

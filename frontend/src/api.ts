@@ -72,11 +72,16 @@ export interface Plot {
   marks?: { x: number; label: string }[]
 }
 export interface Dataset {
-  id: number; sample: number; sample_code: string; original_name: string; size: number; sha256: string
+  id: number; project: number | null; experiment: number | null; experiment_code: string | null; label: string
+  sample: number | null; sample_code: string | null; original_name: string; size: number; sha256: string
   technique: string; technique_label: string; reader: string; status: 'parsed' | 'failed' | 'stored' | 'reading'; error: string
   summary: Record<string, any>; notes: string; uploaded_by: User; uploaded_at: string; method?: number | null; method_name?: string | null
   preview?: { plots?: Plot[] }
 }
+
+/** Where a data file opens: in its entry (the Data section), or on its sample's page when it is of a sample. */
+export const dataHref = (id: number, sample?: number | null, experiment?: number | null) =>
+  (sample ? `/s/${sample}?d=${id}` : experiment ? `/e/${experiment}?d=${id}` : `/compare?ids=${id}`)
 
 export class ApiError extends Error {
   status: number

@@ -84,11 +84,28 @@ export default function DatasetView({ id, write, onChanged }: { id: number; writ
 /** Which HPLC method the run used (the project's HPLC methods tab). */
 function MethodPicker({ d, write, onChanged }: { d: Dataset; write: boolean; onChanged: (d: Dataset) => void }) {
   const [methods, setMethods] = useState<{ id: number; name: string }[]>([])
-  useEffect(() => { api.get<{ id: number; name: string }[]>(`lc-methods/?sample=${d.sample}`).then(setMethods) }, [d.sample])
+  useEffect(() => { api.get<{ id: number; name: string }[]>(d.sample ? `lc-methods/?sample=${d.sample}` : `lc-methods/?project=${d.project}`).then(setMethods) }, [d.sample, d.project])
   return (
     <label className="inline small method-pick">HPLC method{' '}
       <select value={d.method || ''} disabled={!write} onChange={async e => onChanged(await api.patch<Dataset>(`datasets/${d.id}/`, { method: e.target.value ? Number(e.target.value) : null }))}>
         <option value="">{methods.length ? '(not given)' : '(none written yet: project › HPLC methods)'}</option>
         {methods.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
   )
+}
+
+/** A data file's result in one line: its main peak, its λmax, how many spectra … */
+export function headline(d: Dataset) {
+  const s = d.summary
+  if (d.status === 'failed') return <span className="error">{d.error.slice(0, 120)}</span>
+  if (s.kind === 'chromatogram') {
+    const m = s.main_peak
+    return m ? `${s.peak_count} peaks · main ${m.rt.toFixed(2)} min, ${m.area_pct.toFixed(1)} % area${s.channel_nm ? ` at ${s.channel_nm} nm` : ''}` : 'no peaks found'
+  }
+  if (s.kind === 'spectra') {
+    const t = s.traces?.[0]
+    if (s.count === 1 && t?.lambda_max) return `λmax ${t.lambda_max.toFixed(1)} nm${t.excitation_nm ? ` (Ex ${t.excitation_nm} nm)` : ''}`
+    return `${s.count} spectra`
+  }
+  if (s.kind === 'kinetics') return `${s.count} kinetics columns`
+  return ''
 }

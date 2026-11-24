@@ -71,7 +71,8 @@ const MEMBER: Level = {
         <>When it is finished: <b>Sign</b> with your password. The page closes; ask a colleague to <b>witness</b> it (an undergraduate's entry is <b>approved</b> instead: see Undergraduate). Later notes go in addenda. ↻ <b>Repeat</b> starts a new page with the same drawing, amounts and plan.</>,
       ] },
       { title: 'Instrument data', steps: [
-        <>On the sample page, upload the instrument file (an Agilent .D or Waters .raw folder as a .zip). The raw file is kept unchanged with its SHA-256 and read for you.</>,
+        <>Data belongs to its entry: drop the files on the entry's <b>Data</b> section (a fluorescence spectrum, a voltammogram, a plate reader's export, an Agilent .D or Waters .raw folder as a .zip). Say which sample was measured if you like; it is not needed. The raw file is kept unchanged with its SHA-256, read for you, and opens right there.</>,
+        <>On the project's <b>Data</b>, a kind's tab has <b>⤒ Upload … data</b>: the files go to an entry of that kind, or to a new one made for them.</>,
         notFor(<>From LC viewer or Xpectra: <b>File → Send to the lab notebook…</b> sends the open file to the sample whose code is in its name (BT-001-1_run3.lcd → BT-001-1). The first time it asks for the notebook's address and an <b>access key</b>: make one in Your account (click your name) → Access keys; it is shown once.</>, 'undergraduate'),
         notFor(<>Kekulex: <b>Send the drawing to the lab notebook…</b> puts a drawing into an entry. ↗ <b>Open in LC viewer / Xpectra</b> on a file opens it in the desktop program.</>, 'undergraduate'),
         <>On the sample page: <b>Characterisation</b> writes the paragraph for your thesis or SI from its data (MS found vs calculated, HPLC, λmax).</>,
@@ -236,7 +237,7 @@ const UNDERGRADUATE: Level = {
     { title: 'What is different for you', steps: [
       <>You work in the projects a PI or a graduate student adds you to; you do not make projects (but <b>Try a demo project</b> on the home page is yours to practise on).</>,
       <>When an entry is finished, <b>Sign</b> it as usual: the graduate students and PIs of the project are told, and it shows "awaiting approval" until one of them <b>approves</b> it. Then it counts as done.</>,
-      <>No share links for people outside the notebook, and no access keys: upload your instrument files on the sample's page (or ask your graduate student to send them from LC viewer or Xpectra).</>,
+      <>No share links for people outside the notebook, and no access keys: upload your instrument files on the entry's Data (or ask your graduate student to send them from LC viewer or Xpectra).</>,
     ], tip: 'Ask early: your graduate student or PI can read your entries at any time, and comments (@name) reach them.' },
     ...MEMBER.lessons.map(l => ({ ...l, steps: l.steps.filter(s => !(isSkip(s) && s.skip.includes('undergraduate'))) })),
   ],
@@ -288,7 +289,7 @@ const VISITOR: Level = {
     { title: 'What is different for you', steps: [
       <>You work in the projects you are added to; you do not make projects (but <b>Try a demo project</b> on the home page is yours to practise on).</>,
       <>Your signed entries are <b>approved</b> by a graduate student, a postdoc or a PI of the project, as an undergraduate's: until then they show "awaiting approval".</>,
-      <>No share links and no access keys: upload files on the sample's page.</>,
+      <>No share links and no access keys: upload files on the entry's Data.</>,
       <>Your account may have a <b>last day</b> (the lab manager or PI sets it): after it you can no longer log in. Your entries stay in the notebook.</>,
     ] },
     ...UNDERGRADUATE.lessons.slice(1),

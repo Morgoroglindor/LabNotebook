@@ -316,7 +316,7 @@ def search(request):
             out['samples'].append(dict(id=s.id, code=s.code, name=s.name, smiles=s.smiles))
         for a in all_words(Attachment.objects.filter(experiment__project__in=projects), ['original_name']).select_related('experiment__project')[:50]:
             out['files'].append(dict(id=a.id, name=a.original_name, experiment=a.experiment_id, code=a.experiment.code, is_image=a.is_image))
-    data = Dataset.objects.filter(sample__project__in=projects, status=Dataset.PARSED).select_related('sample__project', 'sample__experiment__project')
+    data = Dataset.objects.filter(project__in=projects, status=Dataset.PARSED).select_related('project', 'experiment__project', 'sample__project', 'sample__experiment__project')
     if words:
         data = all_words(data, ['original_name', 'notes', 'sample__name'])
     for d in data[:2000]:
@@ -325,7 +325,7 @@ def search(request):
         s = d.summary or {}
         m = s.get('main_peak') or {}
         t = (s.get('traces') or [{}])[0]
-        out['data'].append(dict(id=d.id, sample=d.sample_id, sample_code=d.sample.code, name=d.original_name, technique=d.technique,
+        out['data'].append(dict(id=d.id, sample=d.sample_id, sample_code=d.label, experiment=d.experiment_id, name=d.original_name, technique=d.technique,
                                 main_rt=m.get('rt'), purity=m.get('area_pct'), lambda_max=t.get('lambda_max')))
         if len(out['data']) >= 100:
             break

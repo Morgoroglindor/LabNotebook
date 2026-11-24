@@ -118,9 +118,11 @@ def build(exp, scheme_png=None):
         name = f'files/attachments/{a.pk}-{_safe(a.original_name)}'
         put_file(name, a.file)
         files[('attachment', a.pk)] = name
-    datasets = Dataset.objects.filter(sample__experiment=exp).select_related('sample__project', 'sample__experiment__project')
+    from django.db.models import Q
+    datasets = Dataset.objects.filter(Q(experiment=exp) | Q(experiment__isnull=True, sample__experiment=exp)).select_related(
+        'project', 'experiment__project', 'sample__project', 'sample__experiment__project')
     for d in datasets:
-        name = f'files/data/{d.sample.code}/{d.pk}-{_safe(d.original_name)}'
+        name = f'files/data/{d.label}/{d.pk}-{_safe(d.original_name)}'
         put_file(name, d.file)
         files[('dataset', d.pk)] = name
     if scheme_png and scheme_png.startswith('data:image/png;base64,'):
@@ -135,7 +137,7 @@ def build(exp, scheme_png=None):
         body=exp.body, drawing=exp.drawing, smiles=exp.smiles, molecules=exp.molecules, stoich=exp.stoich,
         procedure=exp.procedure, repeat_of=exp.repeat_of.code if exp.repeat_of_id else None,
         samples=[dict(code=s.code, name=s.name, smiles=s.smiles, inchikey=s.inchikey, notes=s.notes) for s in exp.samples.all()],
-        data_files=[dict(sample=d.sample.code, name=d.original_name, sha256=d.sha256, reader=d.reader, technique=d.technique,
+        data_files=[dict(sample=d.sample.code if d.sample_id else '', name=d.original_name, sha256=d.sha256, reader=d.reader, technique=d.technique,
                          summary=d.summary, file=files[('dataset', d.pk)]) for d in datasets],
         attachments=[dict(name=a.original_name, sha256=a.sha256, file=files[('attachment', a.pk)]) for a in exp.attachments.all()],
         history=[dict(at=when(e.at), user=who(e.user), action=e.action, detail=e.detail, version=e.version)

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { api, type Dataset } from '../api'
+import { api, dataHref, type Dataset } from '../api'
 import Chart, { TAB10 } from '../components/Chart'
 import { useTitle } from '../identity'
 import { figColors, useDark } from '../theme'
@@ -50,7 +50,7 @@ function Legend({ sets, onDrop }: { sets: Dataset[]; onDrop: (id: number) => voi
     <div className="cmp-legend">
       {sets.map((d, i) => (
         <span key={d.id} className="chip"><span className="swatch" style={{ background: TAB10[i % 10] }} />
-          <Link to={`/s/${d.sample}?d=${d.id}`}><b>{d.sample_code}</b> · {d.original_name}</Link>
+          <Link to={dataHref(d.id, d.sample, d.experiment)}><b>{d.label}</b> · {d.original_name}</Link>
           <button className="link small" title="Leave out" onClick={() => onDrop(d.id)}>✕</button></span>
       ))}
     </div>
@@ -78,8 +78,8 @@ function CompareLC({ sets, onDrop }: { sets: Dataset[]; onDrop: (id: number) => 
       const c = data[d.id]
       const f = mode === 'overlay' ? 1 : 1 / tops[i]
       const off = mode === 'stack' ? i * spacing * (mode === 'stack' ? 1 : unit) : 0
-      return { x: c.t, y: c.y.map(v => (v === null ? null : v * f + off)), type: 'scattergl', mode: 'lines', name: `${d.sample_code} · ${d.original_name}`,
-        line: { color: TAB10[i % 10], width: 1.3 }, hovertemplate: `${d.sample_code}<br>%{x:.3f} min<extra></extra>` }
+      return { x: c.t, y: c.y.map(v => (v === null ? null : v * f + off)), type: 'scattergl', mode: 'lines', name: `${d.label} · ${d.original_name}`,
+        line: { color: TAB10[i % 10], width: 1.3 }, hovertemplate: `${d.label}<br>%{x:.3f} min<extra></extra>` }
     })
   }, [data, mode, spacing, sets])
 
@@ -103,7 +103,7 @@ function CompareLC({ sets, onDrop }: { sets: Dataset[]; onDrop: (id: number) => 
             <thead><tr><th /><th>Sample</th><th className="text">File</th><th>Peaks</th><th>Main peak (min)</th><th>Main peak area %</th></tr></thead>
             <tbody>{sets.map((d, i) => { const c = data[d.id]; return (
               <tr key={d.id}><td className="text"><span className="swatch" style={{ background: TAB10[i % 10], display: 'inline-block' }} /></td>
-                <td className="text"><span className="code">{d.sample_code}</span></td><td className="text">{d.original_name}</td>
+                <td className="text"><span className="code">{d.label}</span></td><td className="text">{d.original_name}</td>
                 <td>{c?.peak_count ?? ''}</td><td>{c?.main_peak?.rt.toFixed(3) ?? ''}</td><td>{c?.main_peak?.area_pct.toFixed(2) ?? ''}</td></tr>) })}</tbody>
           </table>
           <p className="muted small" style={{ marginBottom: 0 }}>At {nm} nm{dark ? '' : ''}; integration with LC viewer's defaults, as on each file's page.</p>
@@ -136,8 +136,8 @@ function CompareSpectra({ sets, onDrop }: { sets: Dataset[]; onDrop: (id: number
         const top = Math.max(...ys, 1e-12)
         const k = mode === 'overlay' ? 1 : 1 / top
         out.push({ x: t.x, y: t.y.map(v => (v === null ? null : v * k + (mode === 'stack' ? i * 1.1 : 0))), type: 'scattergl', mode: 'lines',
-          name: `${d.sample_code} · ${t.name}`, line: { color: TAB10[i % 10], width: chosen.length > 1 ? 0.9 : 1.5 }, opacity: chosen.length > 1 ? 0.35 + 0.65 * (j + 1) / chosen.length : 1,
-          hovertemplate: `${d.sample_code} · ${t.name}<br>%{x:.1f}, %{y:.4f}<extra></extra>` })
+          name: `${d.label} · ${t.name}`, line: { color: TAB10[i % 10], width: chosen.length > 1 ? 0.9 : 1.5 }, opacity: chosen.length > 1 ? 0.35 + 0.65 * (j + 1) / chosen.length : 1,
+          hovertemplate: `${d.label} · ${t.name}<br>%{x:.1f}, %{y:.4f}<extra></extra>` })
       })
     })
     return out
@@ -162,7 +162,7 @@ function CompareSpectra({ sets, onDrop }: { sets: Dataset[]; onDrop: (id: number
             <thead><tr><th /><th>Sample</th><th className="text">File</th><th>Scans</th><th>λmax (first scan)</th></tr></thead>
             <tbody>{sets.map((d, i) => { const ts = data[d.id] || []; return (
               <tr key={d.id}><td className="text"><span className="swatch" style={{ background: TAB10[i % 10], display: 'inline-block' }} /></td>
-                <td className="text"><span className="code">{d.sample_code}</span></td><td className="text">{d.original_name}</td>
+                <td className="text"><span className="code">{d.label}</span></td><td className="text">{d.original_name}</td>
                 <td>{ts.length}</td><td>{ts[0]?.lambda_max?.toFixed(1) ?? ''}</td></tr>) })}</tbody>
           </table>
         </div>

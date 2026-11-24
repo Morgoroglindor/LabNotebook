@@ -148,7 +148,7 @@ def _sha256(name):
 def run_integrity_check(user):
     """Every data file, entry file and signed archive, hashed again and compared with what was recorded."""
     start, checked, size, problems = time.monotonic(), 0, 0, []
-    items = ([('data', d.id, d.original_name, d.file.name, d.sha256, d.sample.code) for d in Dataset.objects.select_related('sample__project', 'sample__experiment__project')]
+    items = ([('data', d.id, d.original_name, d.file.name, d.sha256, d.label) for d in Dataset.objects.select_related('project', 'experiment', 'sample__project', 'sample__experiment__project')]
              + [('file', a.id, a.original_name, a.file.name, a.sha256, a.experiment.code) for a in Attachment.objects.select_related('experiment__project')]
              + [('archive', e.id, f'{e.code} signed archive', e.archive.name, e.archive_sha256, e.code)
                 for e in Experiment.objects.exclude(archive='').select_related('project')])

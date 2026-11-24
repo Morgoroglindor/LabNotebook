@@ -78,7 +78,9 @@ the lab's own programs:
   member can witness it, also with their password. Later notes go in dated, signed **addenda** below the page.
 - **Samples**: `AB-001-1` for products of experiment AB-001 (made straight from a molecule in the drawing: SMILES and
   InChIKey come with it), `AB-S001` for samples of the project itself (bought, isolated, standards).
-- **Instrument files** uploaded to a sample (vendor folders such as Agilent `.D` / Waters `.raw` as a `.zip`). The raw
+- **Instrument files** belong to an entry (its Data section; the sample measured is optional: `Dataset.experiment`,
+  `Dataset.sample`), uploaded there, on a kind's Data tab, or on a sample's page (vendor folders such as Agilent `.D` /
+  Waters `.raw` as a `.zip`). The raw
   file is stored unchanged (with its SHA-256), the matching reader reads it, and the file **opens with the look of
   the program that reads it**:
   - **LC viewer page** (wine accent): wavelength slider beside the chromatogram (baseline-corrected, integrated peaks

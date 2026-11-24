@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api } from '../api'
+import { api, dataHref } from '../api'
 
 interface Ref { id: number; code: string; title: string; updated_at: string; created_at: string; project: string }
 interface Week {
   open: Ref[]; to_sign: Ref[]; witness: (Ref & { asked_at: string })[]; days: number
   comments: { id: number; body: string; author: { name: string }; entry: Ref }[]
-  failed: { id: number; name: string; sample: number; sample_code: string; error: string }[]
+  failed: { id: number; name: string; sample: number | null; experiment: number | null; sample_code: string; error: string }[]
 }
 
 const when = (s: string) => new Date(s).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
@@ -30,7 +30,7 @@ export default function WeekCard() {
           {col('Asked to witness', 'signed entries of others', w.witness.map(e => <li key={e.id}><Link to={`/e/${e.id}`}><span className="code">{e.code}</span> {e.title}</Link></li>))}
           {col('Comments on your entries', 'not resolved yet', w.comments.map(c => <li key={c.id}><Link to={`/e/${c.entry.id}`}><span className="code">{c.entry.code}</span></Link> <b>{c.author.name}</b>: <span className="muted">{c.body}</span></li>))}
           {col('Open entries', 'draft or ongoing', w.open.map(e => <li key={e.id}><Link to={`/e/${e.id}`}><span className="code">{e.code}</span> {e.title}</Link> <span className="muted small">· {when(e.updated_at)}</span></li>))}
-          {col('Files not read', 'yours', w.failed.map(d => <li key={d.id}><Link to={`/s/${d.sample}?d=${d.id}`}>{d.name}</Link> <span className="muted small">· {d.sample_code}</span></li>))}
+          {col('Files not read', 'yours', w.failed.map(d => <li key={d.id}><Link to={dataHref(d.id, d.sample, d.experiment)}>{d.name}</Link> <span className="muted small">· {d.sample_code}</span></li>))}
         </div>
       )}
     </section>

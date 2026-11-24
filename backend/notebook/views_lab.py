@@ -129,8 +129,8 @@ def week(request):
         witness=witness[:20],
         comments=[dict(id=c.id, body=c.body[:200], at=c.created_at, author=UserSerializer(c.author).data, entry=_ref(c.experiment))
                   for c in open_comments[:20]],
-        failed=[dict(id=d.id, name=d.original_name, sample=d.sample_id, sample_code=d.sample.code, error=d.error[:200])
-                for d in Dataset.objects.filter(uploaded_by=me, status=Dataset.FAILED).select_related('sample__project', 'sample__experiment__project')[:10]],
+        failed=[dict(id=d.id, name=d.original_name, sample=d.sample_id, sample_code=d.label, experiment=d.experiment_id, error=d.error[:200])
+                for d in Dataset.objects.filter(uploaded_by=me, status=Dataset.FAILED).select_related('project', 'experiment__project', 'sample__project', 'sample__experiment__project')[:10]],
         days=days,
     ))
 
@@ -202,10 +202,10 @@ class CompoundViewSet(mixins.ListModelMixin, mixins.DestroyModelMixin, viewsets.
     def create(self, request):
         """From an integrated peak of an LC file: {dataset, nm, rt, name} (LC viewer's library.make_entry)."""
         import library as lib
-        ds = Dataset.objects.filter(pk=request.data.get('dataset'), sample__project__in=visible_projects(request.user)).select_related('sample__project').first()
+        ds = Dataset.objects.filter(pk=request.data.get('dataset'), project__in=visible_projects(request.user)).select_related('project', 'sample__project', 'experiment__project').first()
         if ds is None or ds.technique != Dataset.LC:
             raise ValidationError({'dataset': 'Choose a chromatogram of one of your projects.'})
-        if not can_write(request.user, ds.sample.project):
+        if not can_write(request.user, ds.owner_project):
             raise PermissionDenied('You can read this project but not write in it.')
         name = (request.data.get('name') or '').strip()
         if not name:
@@ -215,8 +215,8 @@ class CompoundViewSet(mixins.ListModelMixin, mixins.DestroyModelMixin, viewsets.
             rt, wl, spec, mz, ions = lc.peak_for_library(arrays, float(request.data.get('nm') or 254), float(request.data.get('rt')))
         except (ReadError, TypeError, ValueError) as e:
             raise ValidationError(str(e))
-        entry = lib.make_entry(name, rt, wl, spec, mz, ions, source=f'{ds.sample.code} {ds.original_name}')
-        c, _ = Compound.objects.update_or_create(project=ds.sample.project, name=name, defaults=dict(entry=entry, dataset=ds, created_by=request.user))
+        entry = lib.make_entry(name, rt, wl, spec, mz, ions, source=f'{ds.label} {ds.original_name}')
+        c, _ = Compound.objects.update_or_create(project=ds.owner_project, name=name, defaults=dict(entry=entry, dataset=ds, created_by=request.user))
         audit(request.user, 'compound added to library', dataset=ds, name=name, rt=entry['rt'], lmax=entry.get('lmax'), mz=entry.get('mz'))
         return Response(CompoundSerializer(c).data, status=status.HTTP_201_CREATED)
 
@@ -246,7 +246,7 @@ class CalibrationSerializer(serializers.ModelSerializer):
         project = d.get('project') or getattr(self.instance, 'project', None)
         ids = [x.get('dataset') for x in (d.get('standards') or []) + (d.get('unknowns') or []) if isinstance(x, dict)]
         if project is not None and ids:
-            found = set(Dataset.objects.filter(pk__in=ids, sample__project=project).values_list('pk', flat=True))
+            found = set(Dataset.objects.filter(pk__in=ids, project=project).values_list('pk', flat=True))
             if any(i not in found for i in ids):
                 raise serializers.ValidationError({'standards': 'Use files of this project only.'})
         return d
@@ -276,13 +276,13 @@ def measure(cal, ds):
 
 def evaluate(cal):
     datasets = {d.id: d for d in Dataset.objects.filter(pk__in=[s.get('dataset') for s in cal.standards + cal.unknowns],
-                                                        sample__project=cal.project_id)              # its own project's files only
-                .select_related('sample__project', 'sample__experiment__project')}
+                                                        project=cal.project_id)              # its own project's files only
+                .select_related('project', 'experiment__project', 'sample__project', 'sample__experiment__project')}
     pts, rows = [], []
     for s in cal.standards:
         d = datasets.get(s.get('dataset'))
         v, note = measure(cal, d) if d else (None, 'file not found')
-        rows.append(dict(role='standard', dataset=s.get('dataset'), name=d.original_name if d else '', sample=d.sample.code if d else '',
+        rows.append(dict(role='standard', dataset=s.get('dataset'), name=d.original_name if d else '', sample=d.label if d else '',
                          conc=s.get('conc'), value=v, note=note))
         if v is not None and s.get('conc') is not None:
             pts.append((float(s['conc']), float(v)))
@@ -305,7 +305,7 @@ def evaluate(cal):
         if v is not None and fit and fit['slope']:
             conc = (v - fit['intercept']) / fit['slope'] * float(u.get('dilution') or 1)
         outside = conc is not None and fit and not (fit['range'][0] <= conc / float(u.get('dilution') or 1) <= fit['range'][1])
-        rows.append(dict(role='unknown', dataset=u.get('dataset'), name=d.original_name if d else '', sample=d.sample.code if d else '',
+        rows.append(dict(role='unknown', dataset=u.get('dataset'), name=d.original_name if d else '', sample=d.label if d else '',
                          sample_id=d.sample_id if d else None, dilution=u.get('dilution') or 1, value=v, conc=finite_value(conc),
                          note=note + (' · outside the standards' if outside else '')))
     return dict(fit=fit, rows=rows)
@@ -344,7 +344,7 @@ def fit_kinetics(request, pk):
     """{model, nm, series?, x_lo?, x_hi?}: Xpectra's fitting.fit of the value at nm against the scan times, per series."""
     import fitting
     import spectra as sp
-    ds = Dataset.objects.filter(pk=pk, sample__project__in=visible_projects(request.user)).first()
+    ds = Dataset.objects.filter(pk=pk, project__in=visible_projects(request.user)).first()
     if ds is None or ds.status != Dataset.PARSED:
         raise ValidationError('Unknown file.')
     model = request.data.get('model', 'exp1')
@@ -440,7 +440,7 @@ def status_view(request):
         counts=dict(projects=visible_projects(request.user).count(), entries=Experiment.objects.count(),
                     datasets=Dataset.objects.count(), events=AuditEvent.objects.count(),
                     users=request.user.__class__.objects.filter(is_active=True).count()),
-        failed=[dict(id=d.id, name=d.original_name, sample=d.sample_id, sample_code=d.sample.code, error=d.error[:200], at=d.uploaded_at)
-                for d in Dataset.objects.filter(status=Dataset.FAILED).select_related('sample__project', 'sample__experiment__project').order_by('-uploaded_at')[:30]],
+        failed=[dict(id=d.id, name=d.original_name, sample=d.sample_id, sample_code=d.label, experiment=d.experiment_id, error=d.error[:200], at=d.uploaded_at)
+                for d in Dataset.objects.filter(status=Dataset.FAILED).select_related('project', 'experiment__project', 'sample__project', 'sample__experiment__project').order_by('-uploaded_at')[:30]],
         reading=Dataset.objects.filter(status=Dataset.READING).count(),
     ))

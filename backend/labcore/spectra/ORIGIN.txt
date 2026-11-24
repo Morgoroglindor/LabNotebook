@@ -1,4 +1,4 @@
 Copied by tools/sync_readers.py from Xpectra_project
-version 0.15.2
-commit 835c506 0.15.2: stored baselines start unticked, a series bar to show one series at a time, series across folders, readable fit results
+version 0.16.1
+commit 275054f Plain tables headed Intensity, Emission, counts, CPS or PL are fluorescence spectra
 Do not edit these copies: fix the reader in its program, then run the sync again.

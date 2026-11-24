@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { Conditions, Dataset } from '../api'
+import { dataHref } from '../api'
 import Chart from './Chart'
 import { track } from '../telemetry'
 
@@ -60,7 +61,7 @@ export default function Monitoring({ datasets, conditions, editable, onChange }:
       <button className="link small" onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Times and peak names'}</button>
       {open && <div className="monitoring-edit">
         <table className="list compact"><thead><tr><th>Run</th><th>Time (min)</th></tr></thead><tbody>{runs.map(d => (
-          <tr key={d.id}><td><Link to={`/s/${d.sample}?d=${d.id}`}>{d.sample_code} · {d.original_name}</Link></td>
+          <tr key={d.id}><td><Link to={dataHref(d.id, d.sample, d.experiment)}>{d.label} · {d.original_name}</Link></td>
             <td><input type="number" defaultValue={timeOf(d)} disabled={!editable} style={{ width: '6rem' }}
               onBlur={e => { const v = Number(e.target.value); if (Number.isFinite(v) && v !== timeOf(d)) save({ ...m, times: { ...m.times, [d.id]: v } }) }} /></td></tr>))}
         </tbody></table>

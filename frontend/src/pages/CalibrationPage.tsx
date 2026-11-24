@@ -57,7 +57,7 @@ export default function CalibrationPage() {
     try { setCal(await api.patch<Calibration>(`calibrations/${cal!.id}/`, patch)); await refresh() } catch (err) { setError((err as Error).message) }
   }
   const usable = files.filter(d => (cal.kind === 'lc' ? d.technique === 'lc' : d.technique !== 'lc'))
-  const label = (d?: Dataset) => (d ? `${d.sample_code} · ${d.original_name}` : '?')
+  const label = (d?: Dataset) => (d ? `${d.label} · ${d.original_name}` : '?')
   const byId = new Map(files.map(d => [d.id, d]))
   const std = res?.rows.filter(r => r.role === 'standard') || []
   const unk = res?.rows.filter(r => r.role === 'unknown') || []
@@ -129,7 +129,7 @@ function AddRow({ files, label, valueLabel, initial, onAdd }: { files: Dataset[]
   return (
     <form onSubmit={submit} className="row-form" style={{ marginBottom: 0 }}>
       <label className="grow">{label}<select value={d} onChange={e => setD(e.target.value)}><option value="">Choose a file…</option>
-        {files.map(f => <option key={f.id} value={f.id}>{f.sample_code} · {f.original_name}</option>)}</select></label>
+        {files.map(f => <option key={f.id} value={f.id}>{f.label} · {f.original_name}</option>)}</select></label>
       <label>{valueLabel}<input value={v} onChange={e => setV(e.target.value)} style={{ width: 110 }} /></label>
       <button className="small" disabled={!d || v === ''}>Add</button>
     </form>

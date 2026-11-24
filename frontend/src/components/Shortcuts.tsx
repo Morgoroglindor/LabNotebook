@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api, type Project } from '../api'
+import { api, dataHref, type Project } from '../api'
 
 interface Hit { kind: 'entry' | 'sample' | 'data' | 'project' | 'page'; label: string; sub: string; to: string }
 const PAGES: Hit[] = [
@@ -66,10 +66,10 @@ function QuickJump({ onClose }: { onClose: () => void }) {
       } catch { /* not a code */ }
       try {
         const s = await api.get<{ entries: { id: number; code: string; title: string; author: string }[]; samples: { id: number; code: string; name: string }[];
-          data: { id: number; sample: number; sample_code: string; name: string }[] }>(`search/?q=${encodeURIComponent(term)}`)
+          data: { id: number; sample: number | null; experiment: number | null; sample_code: string; name: string }[] }>(`search/?q=${encodeURIComponent(term)}`)
         s.entries.slice(0, 6).forEach(e => out.push({ kind: 'entry', label: `${e.code} · ${e.title}`, sub: e.author, to: `/e/${e.id}` }))
         s.samples.slice(0, 4).forEach(x => out.push({ kind: 'sample', label: `${x.code} · ${x.name}`, sub: 'sample', to: `/s/${x.id}` }))
-        s.data.slice(0, 4).forEach(d => out.push({ kind: 'data', label: d.name, sub: d.sample_code, to: `/s/${d.sample}?d=${d.id}` }))
+        s.data.slice(0, 4).forEach(d => out.push({ kind: 'data', label: d.name, sub: d.sample_code, to: dataHref(d.id, d.sample, d.experiment) }))
       } catch { /* ignore */ }
       if (!stale) { const seen = new Set<string>(); setHits([...ps, ...out].filter(h => !seen.has(h.to) && seen.add(h.to))); setSel(0) }
     }, 180)

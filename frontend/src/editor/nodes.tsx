@@ -7,7 +7,7 @@
 import { mergeAttributes, Node, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tiptap/react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api, formatSize, type Dataset } from '../api'
+import { api, dataHref, formatSize, type Dataset } from '../api'
 import Chart from '../components/Chart'
 import { programOf } from '../components/DatasetView'
 import { figColors, useDark } from '../theme'
@@ -83,10 +83,10 @@ function DatasetCard({ node, selected }: NodeViewProps) {
     <NodeViewWrapper className={`embed data-embed ${prog ? `app-${prog}` : ''} ${selected ? 'selected' : ''}`} data-drag-handle>
       <div className="data-head" contentEditable={false}>
         <span className="program-icon">{prog === 'lc' ? 'LC' : prog === 'xp' ? 'X' : '?'}</span>
-        <span><b>{d.original_name}</b> <span className="muted small">· {d.sample_code} · {d.technique_label}</span><br />
+        <span><b>{d.original_name}</b> <span className="muted small">· {d.label} · {d.technique_label}</span><br />
           <span className="small">{d.status === 'failed' ? <span className="error">not read: {d.error}</span> : line}</span></span>
         <span className="spacer" />
-        <Link className="button small" to={`/s/${d.sample}?d=${d.id}`}>Open in {prog === 'lc' ? 'LC viewer' : prog === 'xp' ? 'Xpectra' : 'viewer'} →</Link>
+        <Link className="button small" to={dataHref(d.id, d.sample, d.experiment)}>Open in {prog === 'lc' ? 'LC viewer' : prog === 'xp' ? 'Xpectra' : 'viewer'} →</Link>
       </div>
       {plot && (
         <Chart height={190} data={plot.traces.slice(0, 40).map(t => ({ x: t.x, y: t.y, type: 'scattergl', mode: 'lines', line: { width: 1.1, color: plot.traces.length === 1 ? c.ink : undefined }, hoverinfo: 'skip' }))}

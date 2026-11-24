@@ -105,3 +105,40 @@ def test_a_results_table(lab):
     assert g.patch(f"/api/results/{row.data['id']}/", {'values': {'ic50': 1}}, format='json').status_code == 403
     assert g.delete(f"/api/results/{row.data['id']}/").status_code == 403
     assert g.post('/api/results/', {'project': project['id'], 'type': assay.id, 'experiment': e['id'], 'values': {}}, format='json').status_code == 403
+
+
+def fluorescence_csv(name='emission.csv'):
+    import io
+    rows = '\n'.join(f'{x},{100 * 2.718281828 ** (-((x - 520) / 15) ** 2):.4f}' for x in range(450, 650))
+    f = io.BytesIO(('Wavelength (nm),Intensity\n' + rows).encode())
+    f.name = name
+    return f
+
+
+def test_data_belongs_to_an_entry_with_or_without_a_sample(lab):
+    from notebook.models import Dataset
+    _, grad, other, project = lab
+    g = client(grad)
+    e = g.post('/api/experiments/', {'project': project['id'], 'type': 'spectroscopy', 'title': 'Emission of BX-1'}, format='json').data
+    # straight to the entry: no sample needed
+    r = g.post('/api/datasets/', {'experiment': e['id'], 'file': fluorescence_csv(), 'hint': 'spectrum'}, format='multipart')
+    assert r.status_code == 201, r.data
+    assert r.data['experiment'] == e['id'] and r.data['sample'] is None and r.data['label'] == e['code']
+    assert r.data['project'] == project['id'] and r.data['status'] == 'parsed', r.data['error']
+    d = Dataset.objects.get(pk=r.data['id'])
+    assert f"/{e['code']}/" in d.file.name and AuditEvent.objects.filter(dataset=d, experiment_id=e['id']).exists()
+    # with the sample measured said too
+    s = g.post('/api/samples/', {'project': project['id'], 'experiment': e['id'], 'name': 'BX-1 in water'}, format='json').data
+    r2 = g.post('/api/datasets/', {'experiment': e['id'], 'sample': s['id'], 'file': fluorescence_csv('b.csv')}, format='multipart')
+    assert r2.status_code == 201 and r2.data['sample'] == s['id'] and r2.data['experiment'] == e['id']
+    # a sample alone still works: its entry follows
+    r3 = g.post('/api/datasets/', {'sample': s['id'], 'file': fluorescence_csv('c.csv')}, format='multipart')
+    assert r3.status_code == 201 and r3.data['experiment'] == e['id']
+    # the entry lists all three; the project too; the archive of the entry has them
+    assert len(g.get(f"/api/datasets/?experiment={e['id']}").data) == 3
+    assert len(g.get(f"/api/datasets/?project={project['id']}").data) == 3
+    assert g.get(f"/api/datasets/{r.data['id']}/download/").status_code == 200
+    # nothing to upload to, or not one's own entry
+    assert g.post('/api/datasets/', {'file': fluorescence_csv()}, format='multipart').status_code == 400
+    stranger = person('sam', Profile.GRADUATE)
+    assert client(stranger).post('/api/datasets/', {'experiment': e['id'], 'file': fluorescence_csv()}, format='multipart').status_code == 400

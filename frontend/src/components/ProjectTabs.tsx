@@ -1,8 +1,9 @@
 import type { JSONContent } from '@tiptap/react'
 import { Fragment, useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { api, canWrite, formatDate, formatSize, managesAccounts, type Dataset, type ExperimentListItem, type ExperimentType, type Project, type Sample, type Template } from '../api'
+import { api, dataHref, canWrite, formatDate, formatSize, managesAccounts, type Dataset, type ExperimentListItem, type ExperimentType, type Project, type Template } from '../api'
 import ResultsTable from './ResultsTable'
+import { KindUpload } from './EntryData'
 import TypeEditor from './TypeEditor'
 import { useAuth } from '../auth'
 import { programOf } from './DatasetView'
@@ -113,21 +114,18 @@ export function NewEntryButton({ project, onError }: { project: Project; onError
 
 /** Every instrument file of the project, to open or to pick for comparing. */
 /** The project's data files: all of them, or those of the entries of one experiment type (its tab). */
-function DataFiles({ project, type }: { project: Project; type?: ExperimentType }) {
+function DataFiles({ project, type, reload = 0 }: { project: Project; type?: ExperimentType; reload?: number }) {
   const navigate = useNavigate()
   const [items, setItems] = useState<Dataset[] | null>(null)
   const [picked, setPicked] = useState<number[]>([])
   const [kind, setKind] = useState('')
-  const [ofType, setOfType] = useState<Set<number> | null>(null)     // the samples of this type's entries
-  useEffect(() => { api.get<Dataset[]>(`datasets/?project=${project.id}`).then(setItems) }, [project.id])
+  const [ofType, setOfType] = useState<Set<number> | null>(null)     // the entries of this kind
+  useEffect(() => { api.get<Dataset[]>(`datasets/?project=${project.id}`).then(setItems) }, [project.id, reload])
   useEffect(() => {
     if (!type) { setOfType(null); return }
-    Promise.all([api.get<Sample[]>(`samples/?project=${project.id}`), api.get<ExperimentListItem[]>(`experiments/?project=${project.id}`)]).then(([ss, es]) => {
-      const entries = new Set(es.filter(e => e.type === type.id).map(e => e.id))
-      setOfType(new Set(ss.filter(x => x.experiment !== null && entries.has(x.experiment)).map(x => x.id)))
-    })
-  }, [project.id, type?.id])                                   // eslint-disable-line react-hooks/exhaustive-deps
-  const shown = (items || []).filter(d => (!kind || (kind === 'lc' ? d.technique === 'lc' : d.technique !== 'lc')) && (!ofType || ofType.has(d.sample)))
+    api.get<ExperimentListItem[]>(`experiments/?project=${project.id}`).then(es => setOfType(new Set(es.filter(e => e.type === type.id).map(e => e.id))))
+  }, [project.id, type?.id, reload])                           // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = (items || []).filter(d => (!kind || (kind === 'lc' ? d.technique === 'lc' : d.technique !== 'lc')) && (!ofType || ofType.has(d.experiment ?? -1)))
   return (
     <>
       {!type && <CalibrationsList project={project} />}
@@ -140,7 +138,7 @@ function DataFiles({ project, type }: { project: Project; type?: ExperimentType 
       </div>
       {items === null ? <p className="muted">Loading…</p> : shown.length === 0 ? <div className="empty">{type ? `No data files of ${type.name} entries yet: they come with the samples of its entries.` : 'No data files yet.'}</div> : (
         <table className="list">
-          <thead><tr><th /><th>File</th><th>Sample</th><th>Kind</th><th>Key result</th><th>Uploaded</th></tr></thead>
+          <thead><tr><th /><th>File</th><th>Entry · sample</th><th>Kind</th><th>Key result</th><th>Uploaded</th></tr></thead>
           <tbody>{shown.map(d => {
             const s = d.summary || {}
             const key = d.status !== 'parsed' ? (d.status === 'reading' ? '⏳ being read' : 'not read')
@@ -149,8 +147,8 @@ function DataFiles({ project, type }: { project: Project; type?: ExperimentType 
             return (
               <tr key={d.id}>
                 <td><input type="checkbox" checked={picked.includes(d.id)} onChange={e => setPicked(p => (e.target.checked ? [...p, d.id] : p.filter(x => x !== d.id)))} /></td>
-                <td><span className={`app-dot ${programOf(d) || 'none'}`} /><Link to={`/s/${d.sample}?d=${d.id}`}>{d.original_name}</Link></td>
-                <td><Link className="code" to={`/s/${d.sample}`}>{d.sample_code}</Link></td>
+                <td><span className={`app-dot ${programOf(d) || 'none'}`} /><Link to={dataHref(d.id, d.sample, d.experiment)}>{d.original_name}</Link></td>
+                <td>{d.experiment && <Link className="code" to={`/e/${d.experiment}`}>{d.experiment_code}</Link>}{d.sample && <> · <Link className="code" to={`/s/${d.sample}`}>{d.sample_code}</Link></>}</td>
                 <td className="muted">{d.technique_label}</td><td>{key}</td>
                 <td className="muted small">{formatSize(d.size)} · {formatDate(d.uploaded_at)}</td>
               </tr>
@@ -171,6 +169,7 @@ export function DataTab({ project }: { project: Project }) {
   const [adding, setAdding] = useState(false)
   const [making, setMaking] = useState(false)
   const [editing, setEditing] = useState(false)
+  const [filesKey, setFilesKey] = useState(0)
   const [error, setError] = useState('')
   const owner = project.my_role === 'owner'
   const manager = !!user && managesAccounts(user)
@@ -219,7 +218,8 @@ export function DataTab({ project }: { project: Project }) {
           <h3 className="rule-title">Results</h3>
           <ResultsTable key={`${current.id}-${current.columns.map(c => c.key).join()}`} project={project.id} type={current} editable={canWrite(project.my_role)} />
           <h3 className="rule-title" style={{ marginTop: '1.4rem' }}>Files of its entries</h3>
-          <DataFiles project={project} type={current} />
+          {canWrite(project.my_role) && <KindUpload key={current.id} project={project.id} type={current} onDone={() => setFilesKey(k => k + 1)} />}
+          <DataFiles project={project} type={current} reload={filesKey} />
         </>
       )}
     </>

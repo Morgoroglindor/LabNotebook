@@ -813,3 +813,7 @@ tr.picked td { background: var(--accent-soft); }
 .results-table input, .results-table select { width: 100%; min-width: 4.5rem; }
 .results-table tr.add-row td { background: var(--card); }
 .type-select, .entry-type { max-width: 12rem; }
+
+/* Upload on a kind's tab of the project's Data */
+.kind-upload { margin: .4rem 0 1rem; }
+.kind-upload-open { margin: .4rem 0 1rem; display: inline-block; }

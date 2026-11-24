@@ -507,23 +507,24 @@ class SampleViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.Cre
 
 # --------------------------------------------------------------------------------------------------------- datasets
 class DatasetViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.UpdateModelMixin, viewsets.GenericViewSet):
-    """Upload an instrument file to a sample (POST multipart: sample, file, hint), see what the reader found, download
-    the raw file. Files are never deleted through the notebook."""
+    """Upload an instrument file to an entry (POST multipart: experiment, and optionally the sample measured; or a
+    sample alone, its entry following; file, hint), see what the reader found, download the raw file. Files are never
+    deleted through the notebook."""
     permission_classes = [ProjectRole]
 
     def get_serializer_class(self):
         return DatasetListSerializer if self.action == 'list' else DatasetSerializer
 
     def get_queryset(self):
-        qs = Dataset.objects.filter(sample__project__in=visible_projects(self.request.user)).select_related(
-            'sample__project', 'sample__experiment__project', 'uploaded_by')
+        qs = Dataset.objects.filter(project__in=visible_projects(self.request.user)).select_related(
+            'project', 'experiment__project', 'sample__project', 'sample__experiment__project', 'uploaded_by')
         p = self.request.query_params
         if p.get('sample'):
             qs = qs.filter(sample_id=p['sample'])
         if p.get('experiment'):
-            qs = qs.filter(sample__experiment_id=p['experiment'])
+            qs = qs.filter(Q(experiment_id=p['experiment']) | Q(experiment__isnull=True, sample__experiment_id=p['experiment']))
         if p.get('project'):
-            qs = qs.filter(sample__project_id=p['project'])
+            qs = qs.filter(project_id=p['project'])
         if p.get('technique'):
             qs = qs.filter(technique=p['technique'])
         return qs
@@ -538,7 +539,7 @@ class DatasetViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.Up
         if 'method' in request.data:
             from .models import LCMethod
             m = request.data.get('method')
-            method = LCMethod.objects.filter(pk=m, project=ds.sample.project_id).first() if m else None
+            method = LCMethod.objects.filter(pk=m, project=ds.owner_project).first() if m else None
             if m and method is None:
                 raise ValidationError({'method': 'No such method in this project.'})
             if method != ds.method:
@@ -548,23 +549,34 @@ class DatasetViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.Up
         return Response(DatasetSerializer(ds).data)
 
     def create(self, request, *args, **kwargs):
-        try:
-            sample = Sample.objects.select_related('project').get(pk=request.data.get('sample'),
-                                                                  project__in=visible_projects(request.user))
-        except (Sample.DoesNotExist, ValueError, TypeError):
-            raise ValidationError({'sample': 'Unknown sample, or not in one of your projects.'})
-        require_write(request.user, sample.project)
+        mine = visible_projects(request.user)
+        sample = experiment = None
+        if request.data.get('sample') not in (None, '', 'null'):
+            try:
+                sample = Sample.objects.select_related('project', 'experiment').get(pk=request.data.get('sample'), project__in=mine)
+            except (Sample.DoesNotExist, ValueError, TypeError):
+                raise ValidationError({'sample': 'Unknown sample, or not in one of your projects.'})
+        if request.data.get('experiment') not in (None, '', 'null'):
+            try:
+                experiment = Experiment.objects.select_related('project').get(pk=request.data.get('experiment'), project__in=mine)
+            except (Experiment.DoesNotExist, ValueError, TypeError):
+                raise ValidationError({'experiment': 'Unknown entry, or not in one of your projects.'})
+        if sample is None and experiment is None:
+            raise ValidationError({'experiment': 'Which entry is it data of?'})
+        if sample is not None and experiment is not None and sample.project_id != experiment.project_id:
+            raise ValidationError({'sample': 'That sample is of another project.'})
+        require_write(request.user, (experiment or sample).project)
         up = request.FILES.get('file')
         if not up:
             raise ValidationError({'file': 'Choose a file.'})
-        ds = store_upload(request, sample, up, request.data.get('hint', 'auto'))
+        ds = store_upload(request, sample, up, request.data.get('hint', 'auto'), experiment=experiment)
         return Response(DatasetSerializer(ds).data, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=['post'])
     def reparse(self, request, pk=None):
         """Read the stored file again (after a reader was improved), optionally with another hint."""
         ds = self.get_object()
-        require_write(request.user, ds.sample.project)
+        require_write(request.user, ds.owner_project)
         tmp = tempfile.mkdtemp(prefix='reparse_')
         try:
             path = os.path.join(tmp, ds.original_name)
@@ -603,7 +615,7 @@ class DatasetViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.Up
             nm = lc.default_channel(arrays['wl'])
         from .views_lab import library_of
         chrom = lc.chromatogram(arrays, nm, _float(request.query_params.get('bw')) or lc.BAND_NM,
-                                library=library_of(self.get_object().sample.project))
+                                library=library_of(self.get_object().owner_project))
         at = chrom['main_peak']['rt'] if chrom['main_peak'] else float(arrays['t'][len(arrays['t']) // 2])
         wl = arrays['wl']
         return Response(dict(
@@ -618,7 +630,7 @@ class DatasetViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.Up
         arrays, _meta = self._data('lc')
         p = request.query_params
         return Response(lc.chromatogram(arrays, _float(p.get('nm')), _float(p.get('bw')) or lc.BAND_NM,
-                                        library=library_of(self.get_object().sample.project)))
+                                        library=library_of(self.get_object().owner_project)))
 
     @action(detail=True, url_path='lc/at')
     def lc_at(self, request, pk=None):
@@ -690,8 +702,9 @@ class AttachmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
         return r
 
 
-def store_upload(request, sample, up, hint, via=''):
-    """Store an uploaded instrument file with a sample and read it (now, or in the background when large)."""
+def store_upload(request, sample, up, hint, via='', experiment=None):
+    """Store an uploaded instrument file with its entry (and the sample measured, if any) and read it (now, or in the
+    background when large)."""
     if up.size > settings.MAX_UPLOAD_MB * 1024 * 1024:
         raise ValidationError({'file': f'Larger than {settings.MAX_UPLOAD_MB} MB.'})
     name = os.path.basename(up.name)
@@ -703,7 +716,9 @@ def store_upload(request, sample, up, hint, via=''):
             for chunk in up.chunks():
                 h.update(chunk)
                 out.write(chunk)
-        ds = Dataset(sample=sample, original_name=name, size=up.size, sha256=h.hexdigest(), uploaded_by=request.user,
+        experiment = experiment or (sample.experiment if sample is not None else None)
+        ds = Dataset(sample=sample, experiment=experiment, project=(experiment or sample).project,
+                     original_name=name, size=up.size, sha256=h.hexdigest(), uploaded_by=request.user,
                      hint=hint if hint in ('auto', 'lc', 'spectrum') else 'auto')
         later = reading.in_background(up.size)
         result = None

@@ -384,7 +384,7 @@ test("status: files unchanged, browser errors reported; what's new shown once", 
   await page.getByLabel('User name').fill('ana')
   await page.getByLabel('Password').fill(PW)
   await page.getByRole('button', { name: 'Log in' }).click()
-  await expect(page.locator('.whats-new')).toContainText('Kinds of experiment: not only syntheses')
+  await expect(page.locator('.whats-new')).toContainText('Data belongs to the entry')
   await page.locator('.whats-new').getByRole('button', { name: 'Got it' }).click()
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible()
@@ -524,4 +524,20 @@ test('kinds of experiment: an assay entry has a results table, not a reaction; i
   await page.locator('.subtabs button', { hasText: 'Assay' }).click()
   await expect(page.locator('.results-table')).toContainText('Ala-Bx')
   await expect(page.getByRole('link', { name: '⤓ Export as CSV' })).toBeVisible()
+})
+
+test('data belongs to the entry: a fluorescence file dropped on a spectroscopy entry opens there', async ({ page }) => {
+  await login(page, 'ana')
+  await page.getByText('Browser test project').click()
+  await page.getByLabel('Kind of experiment').selectOption({ label: '📈 Spectroscopy' })
+  await page.getByRole('button', { name: '＋ New entry for today' }).click()
+  const data = page.locator('section.entry-data')
+  await expect(data.getByText('No data files yet: drop them above.')).toBeVisible()
+  let rows = 'Wavelength (nm),Intensity\n'
+  for (let x = 450; x < 650; x++) rows += `${x},${(100 * Math.exp(-(((x - 522) / 16) ** 2))).toFixed(3)}\n`
+  await data.locator('input[type=file]').setInputFiles({ name: 'emission.csv', mimeType: 'text/csv', buffer: Buffer.from(rows) })
+  await expect(data.locator('.file-card')).toContainText('Fluorescence')
+  await expect(data.locator('.file-card')).toContainText('522')
+  await expect(page).toHaveURL(/\?d=\d+/)
+  await expect(data.locator('.entry-data-view')).toBeVisible()
 })

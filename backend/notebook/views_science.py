@@ -335,7 +335,7 @@ def similarity(a, b, min_overlap=0.6):
 @api_view(['GET'])
 def similar(request, pk):
     projects = visible_projects(request.user)
-    d = Dataset.objects.filter(pk=pk, sample__project__in=projects).select_related('sample').first()
+    d = Dataset.objects.filter(pk=pk, project__in=projects).select_related('sample').first()
     if d is None:
         raise NotFound()
     mine = _spectra_of(d)
@@ -347,17 +347,17 @@ def similar(request, pk):
         keep = x >= lo
         x, y = x[keep], y[keep]
     out = []
-    others = Dataset.objects.filter(sample__project__in=projects, status=Dataset.PARSED).exclude(pk=d.pk).select_related(
-        'sample__project', 'sample__experiment__project')
+    others = Dataset.objects.filter(project__in=projects, status=Dataset.PARSED).exclude(pk=d.pk).select_related(
+        'project', 'experiment__project', 'sample__project', 'sample__experiment__project')
     # the newest 3000 files: enough for a lab, and the search stays quick
-    for o in others.order_by('-uploaded_at').only('id', 'technique', 'preview', 'original_name', 'sample', 'summary')[:3000]:
+    for o in others.order_by('-uploaded_at').only('id', 'technique', 'preview', 'original_name', 'sample', 'experiment', 'project', 'summary')[:3000]:
         for label, k, ox, oy in _spectra_of(o):
             if k != kind:
                 continue
             score = similarity((x, y), (ox, oy))
             if score is not None and score >= 0.8:
                 lmax = float(ox[np.argmax(oy)])
-                out.append(dict(dataset=o.id, name=o.original_name, sample=o.sample_id, sample_code=o.sample.code,
+                out.append(dict(dataset=o.id, name=o.original_name, sample=o.sample_id, sample_code=o.label, experiment=o.experiment_id,
                                 sample_name=o.sample.name, technique=o.technique, score=round(score, 4), lambda_max=round(lmax, 1),
                                 label=label, x=ox[::max(1, len(ox) // 200)].round(2).tolist(), y=oy[::max(1, len(oy) // 200)].round(5).tolist()))
     out.sort(key=lambda m: -m['score'])
