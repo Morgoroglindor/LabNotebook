@@ -82,6 +82,12 @@ const MEMBER: Level = {
         'Timers count down in the top bar on any page and ring when done; ticks of a checklist record their time.',
         <>Dictation (🎤) can be turned on in Your account: the browser's speech recognition sends the sound to its maker (Google, Apple), so only for what may leave the lab.</>,
       ] },
+      { title: 'Kinds of experiment', steps: [
+        <>Every entry is a kind of experiment: <b>⚗ Synthesis</b>, <b>🧫 Assay</b>, <b>📈 Spectroscopy</b>, <b>⚡ Electrochemistry</b>, <b>📓 General</b>, or one your lab or project added. Pick it beside <b>＋ New entry for today</b>; an entry's kind can be changed in its header until it is signed.</>,
+        <>The kind decides the page: a synthesis has its reaction drawn and its stoichiometry; an assay its conditions and a <b>Results</b> table (compound, cell line, IC50 …); a new entry starts with the kind's headings.</>,
+        <>The project's <b>Data</b> has a tab for each kind: its results table (sort by a column, <b>⤓ Export as CSV</b>) and the files of its entries. Owners add tabs (<b>＋ Add a tab</b>): one of the lab's kinds, or a new one with its own sections, headings and columns (EPR: g-value, linewidth …). PIs and lab managers make kinds for the whole lab.</>,
+        'Results of a signed entry are locked with it; every row added, changed or removed is in the audit trail.',
+      ] },
       { title: 'Procedures from the library', steps: [
         <>On an entry, <b>📚 Procedures from the library</b> (beside the page) lists the library's procedures about its compounds; or type a compound or a reaction and <b>Find</b>. Open one and <b>Insert</b>: it goes where your cursor is, quoted, with the document it comes from. When its compounds have structures, <b>Insert, with the reaction and its table</b> also draws the reaction in Kekulex (reagents above the arrow, conditions below) and fills the stoichiometry table with the amounts the text gives; check them, they are read from the text.</>,
         <>In the 📚 <Link to="/library">Library</Link>, under a document's procedures: <b>＋ New entry from this</b> starts a page of today in the project you choose, with the procedure quoted in its Procedure section (and its reaction and table, when its compounds have structures), to repeat or adapt it.</>,

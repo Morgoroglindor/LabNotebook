@@ -94,6 +94,8 @@ class Experiment(models.Model):
                                  help_text='The molecules of the drawing: [{inchikey, smiles, formula, role}], for lineage')
     repeat_of = models.ForeignKey('self', on_delete=models.PROTECT, null=True, blank=True, related_name='repeats',
                                   help_text='The entry this one repeats')
+    type = models.ForeignKey('ExperimentType', on_delete=models.PROTECT, null=True, blank=True, related_name='experiments',
+                             help_text='What kind of experiment it is (synthesis, assay, measurement …): its sections')
     archive = models.FileField(upload_to='archives/', max_length=500, blank=True,
                                help_text='Made when the entry is signed: the page, its files and their SHA-256, as a zip')
     archive_sha256 = models.CharField(max_length=64, blank=True)
@@ -129,6 +131,8 @@ class Experiment(models.Model):
         with transaction.atomic():
             Project.objects.select_for_update().filter(pk=project.pk).first()
             last = cls.objects.filter(project=project).aggregate(m=models.Max('number'))['m'] or 0
+            if 'type' not in fields:                          # an entry is a synthesis unless it says what else it is
+                fields['type'] = ExperimentType.synthesis()
             exp = cls.objects.create(project=project, number=last + 1, **fields)
             exp.snapshot(fields.get('created_by'))
             return exp
@@ -348,6 +352,64 @@ class EntryLink(models.Model):
 
     class Meta:
         unique_together = [('source', 'code')]
+
+
+class ExperimentType(models.Model):
+    """What kind of experiment an entry is: a synthesis, a cell assay, a spectroscopic measurement, an electrochemical
+    one … It decides an entry's sections (a synthesis has its reaction drawn and its stoichiometry; an assay a table of
+    results), the headings a new entry starts with, and the columns of its results table, which the project's Data tab
+    shows on a tab of its own. Lab-wide (project empty: PIs and lab managers add them, every project may show them) or a
+    project's own (its owners add them)."""
+    SECTIONS = ('drawing', 'stoich', 'conditions', 'samples', 'results')       # the text is always there
+    name = models.CharField(max_length=80)
+    icon = models.CharField(max_length=8, blank=True)
+    description = models.CharField(max_length=300, blank=True)
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, null=True, blank=True, related_name='own_types',
+                                help_text='Empty: for the whole lab')
+    sections = models.JSONField(default=list, blank=True, help_text=f'Of {SECTIONS}')
+    headings = models.JSONField(default=list, blank=True, help_text='The headings a new entry of this type starts with')
+    columns = models.JSONField(default=list, blank=True,
+                               help_text='The results table: [{key, label, unit, kind: number | text}]')
+    key = models.CharField(max_length=20, blank=True, help_text='synthesis, assay, … for the ones every lab starts with')
+    projects = models.ManyToManyField(Project, blank=True, related_name='type_tabs',
+                                      help_text='Projects that show this lab-wide type as a tab of their Data')
+    archived = models.BooleanField(default=False)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name
+
+    def has(self, section):
+        return section in (self.sections or [])
+
+    @classmethod
+    def synthesis(cls):
+        return cls.objects.filter(key='synthesis', project__isnull=True).first()
+
+
+class ResultRow(models.Model):
+    """One row of a type's results table (an IC50 of a compound, the E1/2 of a sample, a yield …): its values by the
+    type's column keys, for an entry and / or a sample of the project. Rows of a signed entry are locked with it."""
+    project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name='results')
+    type = models.ForeignKey(ExperimentType, on_delete=models.PROTECT, related_name='results')
+    experiment = models.ForeignKey(Experiment, on_delete=models.PROTECT, null=True, blank=True, related_name='results')
+    sample = models.ForeignKey('Sample', on_delete=models.PROTECT, null=True, blank=True, related_name='results')
+    values = models.JSONField(default=dict, blank=True)
+    note = models.CharField(max_length=300, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['created_at', 'id']
+
+    @property
+    def locked(self):
+        return bool(self.experiment_id and self.experiment.locked)
 
 
 class Template(models.Model):

@@ -1,7 +1,7 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from . import security, views, views_accounts, views_people, views_bench, views_extra, views_knowledge, views_lab, views_more, views_ops, views_science, views_structures
+from . import security, views, views_accounts, views_people, views_bench, views_extra, views_knowledge, views_lab, views_more, views_ops, views_science, views_structures, views_types
 
 router = DefaultRouter()
 router.register('projects', views.ProjectViewSet, basename='project')
@@ -22,6 +22,8 @@ router.register('screens', views_science.ScreenViewSet, basename='screen')
 router.register('lc-methods', views_bench.LCMethodViewSet, basename='lc-method')
 router.register('plan', views_bench.PlanCardViewSet, basename='plan')
 router.register('knowledge', views_knowledge.KnowledgeViewSet, basename='knowledge')
+router.register('types', views_types.ExperimentTypeViewSet, basename='types')
+router.register('results', views_types.ResultRowViewSet, basename='results')
 
 urlpatterns = [
     path('auth/me/', views.me),

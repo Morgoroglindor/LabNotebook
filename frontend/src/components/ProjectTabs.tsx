@@ -1,7 +1,9 @@
 import type { JSONContent } from '@tiptap/react'
 import { Fragment, useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { api, canWrite, formatDate, formatSize, type Dataset, type Project, type Template } from '../api'
+import { api, canWrite, formatDate, formatSize, managesAccounts, type Dataset, type ExperimentListItem, type ExperimentType, type Project, type Sample, type Template } from '../api'
+import ResultsTable from './ResultsTable'
+import TypeEditor from './TypeEditor'
 import { useAuth } from '../auth'
 import { programOf } from './DatasetView'
 import RichText from './RichText'
@@ -73,21 +75,32 @@ export function TemplatesTab({ project }: { project: Project }) {
 export function NewEntryButton({ project, onError }: { project: Project; onError: (m: string) => void }) {
   const navigate = useNavigate()
   const [templates, setTemplates] = useState<Template[]>([])
+  const [types, setTypes] = useState<ExperimentType[]>([])
+  // the kind of experiment a new entry is: the last one chosen in this project (a synthesis at first)
+  const [kind, setKind] = useState(() => localStorage.getItem(`nb-entry-type:${project.id}`) || 'synthesis')
   const [busy, setBusy] = useState(false)
-  useEffect(() => { api.get<Template[]>(`templates/?project=${project.id}`).then(setTemplates) }, [project.id])
+  useEffect(() => {
+    api.get<Template[]>(`templates/?project=${project.id}`).then(setTemplates)
+    api.get<ExperimentType[]>(`types/?project=${project.id}`).then(ts => setTypes(ts.filter(t => !t.archived))).catch(() => setTypes([]))
+  }, [project.id])
+  const chosen = types.find(t => String(t.id) === kind || t.key === kind)
   async function create(template?: number) {
     setBusy(true)
     try {
       const day = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })   // the user's own date
       const t = templates.find(x => x.id === template)
       const x = await api.post<{ id: number }>('experiments/', { project: project.id, title: t ? `${t.name} · ${day}` : `Experiment of ${day}`,
-        ...(template ? { template } : {}) })
+        ...(template ? { template } : {}), ...(chosen ? { type: chosen.id } : {}) })
       navigate(`/e/${x.id}`)
     } catch (err) { onError((err as Error).message); setBusy(false) }
   }
   return (
     <span className="new-entry">
-      <button className="primary" data-shortcut="new-entry" disabled={busy} onClick={() => create()} title="A new page dated today with the usual sections; give it a title there (key: n)">＋ New entry for today</button>
+      {types.length > 0 && <select className="entry-type" value={chosen ? String(chosen.id) : ''} disabled={busy} aria-label="Kind of experiment"
+        title="What kind of experiment the new entry is: its sections and results table"
+        onChange={e => { setKind(e.target.value); localStorage.setItem(`nb-entry-type:${project.id}`, e.target.value) }}>
+        {types.map(t => <option key={t.id} value={t.id}>{t.icon} {t.name}</option>)}</select>}
+      <button className="primary" data-shortcut="new-entry" disabled={busy} onClick={() => create()} title="A new page dated today, with its kind's sections; give it a title there (key: n)">＋ New entry for today</button>
       {templates.length > 0 && (
         <select className="from-template" value="" disabled={busy} onChange={e => e.target.value && create(Number(e.target.value))} title="Start from a template">
           <option value="">from a template…</option>
@@ -99,16 +112,25 @@ export function NewEntryButton({ project, onError }: { project: Project; onError
 }
 
 /** Every instrument file of the project, to open or to pick for comparing. */
-export function DataTab({ project }: { project: Project }) {
+/** The project's data files: all of them, or those of the entries of one experiment type (its tab). */
+function DataFiles({ project, type }: { project: Project; type?: ExperimentType }) {
   const navigate = useNavigate()
   const [items, setItems] = useState<Dataset[] | null>(null)
   const [picked, setPicked] = useState<number[]>([])
   const [kind, setKind] = useState('')
+  const [ofType, setOfType] = useState<Set<number> | null>(null)     // the samples of this type's entries
   useEffect(() => { api.get<Dataset[]>(`datasets/?project=${project.id}`).then(setItems) }, [project.id])
-  const shown = (items || []).filter(d => !kind || (kind === 'lc' ? d.technique === 'lc' : d.technique !== 'lc'))
+  useEffect(() => {
+    if (!type) { setOfType(null); return }
+    Promise.all([api.get<Sample[]>(`samples/?project=${project.id}`), api.get<ExperimentListItem[]>(`experiments/?project=${project.id}`)]).then(([ss, es]) => {
+      const entries = new Set(es.filter(e => e.type === type.id).map(e => e.id))
+      setOfType(new Set(ss.filter(x => x.experiment !== null && entries.has(x.experiment)).map(x => x.id)))
+    })
+  }, [project.id, type?.id])                                   // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = (items || []).filter(d => (!kind || (kind === 'lc' ? d.technique === 'lc' : d.technique !== 'lc')) && (!ofType || ofType.has(d.sample)))
   return (
     <>
-      <CalibrationsList project={project} />
+      {!type && <CalibrationsList project={project} />}
       <div className="filters" style={{ marginTop: '1rem' }}>
         <select value={kind} onChange={e => setKind(e.target.value)}><option value="">All files</option><option value="lc">Chromatograms (LC viewer)</option>
           <option value="xp">Spectra (Xpectra)</option></select>
@@ -116,7 +138,7 @@ export function DataTab({ project }: { project: Project }) {
         {picked.length >= 2 && <button className="primary" onClick={() => navigate(`/compare?ids=${picked.join(',')}`)}>Compare {picked.length} files</button>}
         {picked.length > 0 && <button className="ghost" onClick={() => setPicked([])}>Clear</button>}
       </div>
-      {items === null ? <p className="muted">Loading…</p> : shown.length === 0 ? <div className="empty">No data files yet.</div> : (
+      {items === null ? <p className="muted">Loading…</p> : shown.length === 0 ? <div className="empty">{type ? `No data files of ${type.name} entries yet: they come with the samples of its entries.` : 'No data files yet.'}</div> : (
         <table className="list">
           <thead><tr><th /><th>File</th><th>Sample</th><th>Kind</th><th>Key result</th><th>Uploaded</th></tr></thead>
           <tbody>{shown.map(d => {
@@ -135,6 +157,70 @@ export function DataTab({ project }: { project: Project }) {
             )
           })}</tbody>
         </table>
+      )}
+    </>
+  )
+}
+
+/** The project's Data: all its files, and a tab for each kind of experiment it does (an assay, EPR, electrochemistry …)
+ *  with that type's results table and the files of its entries. Owners add tabs: one of the lab's types, or a new one. */
+export function DataTab({ project }: { project: Project }) {
+  const { user } = useAuth()
+  const [types, setTypes] = useState<ExperimentType[] | null>(null)
+  const [tab, setTab] = useState<string>(() => localStorage.getItem(`nb-data-tab:${project.id}`) || 'files')
+  const [adding, setAdding] = useState(false)
+  const [making, setMaking] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [error, setError] = useState('')
+  const owner = project.my_role === 'owner'
+  const manager = !!user && managesAccounts(user)
+  const load = () => api.get<ExperimentType[]>(`types/?project=${project.id}`).then(setTypes)
+  useEffect(() => { load() }, [project.id])                  // eslint-disable-line react-hooks/exhaustive-deps
+  const pick = (t: string) => { setTab(t); setEditing(false); localStorage.setItem(`nb-data-tab:${project.id}`, t) }
+  const tabs = (types || []).filter(t => t.tab && !t.archived)
+  const current = tabs.find(t => String(t.id) === tab)
+  const offered = (types || []).filter(t => !t.tab && !t.archived)
+  async function show(t: ExperimentType, on: boolean) {
+    setError('')
+    try { await api.post(`types/${t.id}/tab/`, { project: project.id, show: on }); await load(); if (on) pick(String(t.id)); else pick('files') }
+    catch (e) { setError((e as Error).message) }
+  }
+  return (
+    <>
+      <div className="subtabs" role="tablist">
+        <button role="tab" className={!current ? 'tab active' : 'tab'} onClick={() => pick('files')}>All files</button>
+        {tabs.map(t => <button key={t.id} role="tab" className={current?.id === t.id ? 'tab active' : 'tab'} onClick={() => pick(String(t.id))}
+          title={t.description}>{t.icon} {t.name}{t.entry_count ? <span className="muted small"> · {t.entry_count}</span> : null}</button>)}
+        {owner && <button className="tab ghost" onClick={() => { setAdding(!adding); setMaking(false) }}>{adding ? 'Cancel' : '＋ Add a tab'}</button>}
+      </div>
+      {error && <p className="error small">{error}</p>}
+      {adding && (
+        <div className="card add-tab">
+          {offered.length > 0 && <><p className="small"><b>The lab's kinds of experiment</b>: show one as a tab here.</p>
+            <div className="row-actions">{offered.map(t => <button key={t.id} className="small" title={t.description} onClick={() => { setAdding(false); show(t, true) }}>{t.icon} {t.name}</button>)}</div></>}
+          {!making ? <p className="small"><button className="small primary" onClick={() => setMaking(true)}>＋ A new kind of experiment</button>
+            <span className="muted"> its sections, starting headings and results columns (EPR: g-value, linewidth …)</span></p>
+            : <TypeEditor project={project.id} labWide={manager} onCancel={() => setMaking(false)}
+              onDone={async t => { setMaking(false); setAdding(false); await load(); pick(String(t.id)) }} />}
+        </div>
+      )}
+      {!current ? <DataFiles project={project} /> : (
+        <>
+          <div className="type-head">
+            <p className="muted small">{(current.description || `The ${current.name} entries of ${project.code}: their results and files`).replace(/\.?$/, '.')}
+              {current.project === null ? ' A kind of experiment of the whole lab.' : ' This project’s own kind of experiment.'}</p>
+            <span className="spacer" />
+            {((current.project === null && manager) || (current.project !== null && owner)) &&
+              <button className="small" onClick={() => setEditing(!editing)}>{editing ? 'Cancel' : '✎ Edit this kind'}</button>}
+            {owner && current.project === null && !current.entry_count && <button className="small ghost" onClick={() => show(current, false)}>Hide the tab</button>}
+          </div>
+          {editing && <TypeEditor project={project.id} type={current} labWide={manager} onCancel={() => setEditing(false)}
+            onDone={async () => { setEditing(false); await load() }} />}
+          <h3 className="rule-title">Results</h3>
+          <ResultsTable key={`${current.id}-${current.columns.map(c => c.key).join()}`} project={project.id} type={current} editable={canWrite(project.my_role)} />
+          <h3 className="rule-title" style={{ marginTop: '1.4rem' }}>Files of its entries</h3>
+          <DataFiles project={project} type={current} />
+        </>
       )}
     </>
   )

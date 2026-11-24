@@ -1,7 +1,7 @@
 import type { Editor, JSONContent } from '@tiptap/react'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { api, ApiError, canWrite, supervised, formatSize, formulaText, longDay, timeOf, type AuditEvent, type Dataset, type Experiment,
+import { api, ApiError, canWrite, hasSection, supervised, type ExperimentType, formatSize, formulaText, longDay, timeOf, type AuditEvent, type Dataset, type Experiment,
   type Molecule, type Project, type Sample } from '../api'
 import { useAuth } from '../auth'
 import { ArchiveInfo, AskWitness, Comments, Connections, SaveTemplate } from '../components/EntrySide'
@@ -10,6 +10,7 @@ import { renderScheme } from '../scheme'
 import KekulexFrame from '../components/KekulexFrame'
 import RichText from '../components/RichText'
 import StoichTable from '../components/StoichTable'
+import ResultsTable from '../components/ResultsTable'
 import GreenMetrics from '../components/GreenMetrics'
 import Monitoring from '../components/Monitoring'
 import ConditionsPanel from '../components/ConditionsPanel'
@@ -58,6 +59,7 @@ export default function ExperimentPage() {
   const [save, setSave] = useState<SaveState>('saved')
   const [saveError, setSaveError] = useState('')
   const [molecules, setMolecules] = useState<Molecule[]>([])
+  const [types, setTypes] = useState<ExperimentType[]>([])
   // Kekulex shown or hidden: the person's choice, kept in their browser for every entry
   const [drawShown, setDrawShown] = useState(() => localStorage.getItem('nb-kekulex-shown') !== '0')
   const showDrawing = (on: boolean) => { setDrawShown(on); localStorage.setItem('nb-kekulex-shown', on ? '1' : '0') }
@@ -104,6 +106,7 @@ export default function ExperimentPage() {
     loadSide()
   }, [id, loadSide])
   useEffect(() => { load().catch(e => setError(e.message)) }, [load])
+  useEffect(() => { if (exp?.project) api.get<ExperimentType[]>(`types/?project=${exp.project}`).then(setTypes).catch(() => setTypes([])) }, [exp?.project])
 
   const flush = useCallback(async () => {
     clearTimeout(timer.current)
@@ -227,6 +230,15 @@ export default function ExperimentPage() {
               }} className={`status-select ${exp.status}`}>
                 <option value="draft">Draft</option><option value="ongoing">Ongoing</option><option value="done">Done</option>
               </select>
+              <select className="type-select" value={exp.type ?? ''} disabled={!write || exp.locked} title="What kind of experiment this is: its sections and results table"
+                aria-label="Experiment type" onChange={e => {
+                  const t = types.find(x => x.id === Number(e.target.value))
+                  if (!t) return
+                  setExp({ ...exp, type: t.id, type_name: t.name, type_icon: t.icon, type_detail: t }); change({ type: t.id })
+                }}>
+                {!exp.type && <option value="">⚗ Synthesis</option>}
+                {types.filter(t => !t.archived || t.id === exp.type).map(t => <option key={t.id} value={t.id}>{t.icon} {t.name}</option>)}
+              </select>
               <OutcomeControl value={exp.conditions || {}} editable={write} onChange={conditions => { setExp({ ...exp, conditions }); change({ conditions }) }} />
               <SaveBadge state={save} version={exp.version} error={saveError} onRetry={flush} onReload={() => load()} locked={exp.locked} />
               {restored && <div className="continue-day small">Changes kept on this device (not yet saved when the connection or the page was lost) were restored and are being saved.
@@ -277,7 +289,7 @@ export default function ExperimentPage() {
             </div>
           )}
 
-          {!(exp.locked && !exp.drawing) && <section className="sheet-section">
+          {hasSection(exp.type_detail, 'drawing') && !(exp.locked && !exp.drawing) && <section className="sheet-section">
             <div className="section-head"><h2 className="rule-title">Structures and reaction</h2>
               <span className="muted small">{drawShown ? 'Kekulex · draw, paste SMILES / MOL, or look up a name from its ☰ menu · drag the corner to resize' : ''}</span>
               <button className="small ghost" onClick={() => showDrawing(!drawShown)} title={drawShown ? 'Hide the drawing (it stays saved)' : 'Show the drawing'}>
@@ -307,14 +319,14 @@ export default function ExperimentPage() {
             )}
           </section>}
 
-          {molecules.some(m => m.role) && (
+          {hasSection(exp.type_detail, 'conditions') && (molecules.some(m => m.role) || !hasSection(exp.type_detail, 'drawing')) && (
             <section className="sheet-section">
-              <div className="section-head"><h2 className="rule-title">Reaction conditions</h2><span className="muted small">fields, so the project's Reactions tab can compare them</span></div>
+              <div className="section-head"><h2 className="rule-title">{hasSection(exp.type_detail, 'drawing') ? 'Reaction conditions' : 'Conditions'}</h2><span className="muted small">fields, so the project's tabs can compare them</span></div>
               <ConditionsPanel value={exp.conditions || {}} editable={write} onChange={conditions => { setExp({ ...exp, conditions }); change({ conditions }) }} />
             </section>
           )}
 
-          {molecules.some(m => m.role) && (
+          {hasSection(exp.type_detail, 'stoich') && molecules.some(m => m.role) && (
             <section className="sheet-section">
               <div className="section-head"><h2 className="rule-title">Stoichiometry</h2><span className="muted small">as Kekulex's stoichiometry grid</span></div>
               <StoichTable molecules={molecules} grid={(exp.stoich || {}) as Grid} editable={write}
@@ -326,6 +338,14 @@ export default function ExperimentPage() {
           <Monitoring datasets={datasets} conditions={exp.conditions || {}} editable={write}
             onChange={conditions => { setExp({ ...exp, conditions }); change({ conditions }) }} />
 
+          {exp.type_detail && hasSection(exp.type_detail, 'results') && exp.type_detail.columns.length > 0 && (
+            <section className="sheet-section">
+              <div className="section-head"><h2 className="rule-title">Results</h2>
+                <span className="muted small">{exp.type_detail.icon} {exp.type_detail.name}: also on the project's Data, tab “{exp.type_detail.name}”</span></div>
+              <ResultsTable project={exp.project} type={exp.type_detail} experiment={{ id: exp.id, code: exp.code, locked: exp.locked }} editable={write} compact />
+            </section>
+          )}
+
           <section className="sheet-section">
             <div className="section-head"><h2 className="rule-title">Notebook</h2>
               <span className="muted small">{write ? 'saved automatically · Ctrl+S saves now · paste or drop files · codes like BT-001 are links (Ctrl+click) · ' : ''}
@@ -335,7 +355,7 @@ export default function ExperimentPage() {
               onChange={(b: JSONContent) => { setBody(b); change({ body: b }) }} />
           </section>
 
-          <section className="sheet-section">
+          {(hasSection(exp.type_detail, 'samples') || exp.samples.length > 0) && <section className="sheet-section">
             <div className="section-head">
               <h2 className="rule-title">Samples</h2>
               {canWrite(project.my_role) && !newSample && <button onClick={() => setNewSample({ name: '' })}>＋ Add sample</button>}
@@ -357,7 +377,7 @@ export default function ExperimentPage() {
                 ))}</tbody>
               </table>
             )}
-          </section>
+          </section>}
 
           <Addenda exp={exp} canAdd={canWrite(project.my_role) && exp.locked} onAdded={() => load()} />
 

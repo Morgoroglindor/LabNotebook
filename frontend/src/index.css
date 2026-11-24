@@ -799,3 +799,17 @@ tr.picked td { background: var(--accent-soft); }
   background: #ffffffd9; color: #14213d; border: 1px solid #d0d6de; font-size: 19px; line-height: 1; opacity: .8; }
 .kekulex-full:hover { opacity: 1; }
 .kekulex-hidden { display: flex; align-items: center; gap: .6rem; padding: .55rem .8rem; border: 1px dashed var(--border); border-radius: 7px; }
+
+/* the project's Data: a tab per kind of experiment */
+.subtabs { display: flex; flex-wrap: wrap; gap: .3rem; margin: .2rem 0 .8rem; border-bottom: 1px solid var(--border); }
+.subtabs .tab { font-size: .9rem; }
+.add-tab { margin-bottom: 1rem; display: grid; gap: .5rem; }
+.type-head { display: flex; align-items: center; gap: .5rem; }
+.type-editor { display: grid; gap: .55rem; margin: .5rem 0 1rem; }
+.type-editor fieldset { border: 1px solid var(--border); border-radius: 7px; padding: .5rem .7rem; display: grid; gap: .35rem; }
+.results-table { overflow-x: auto; }
+.results-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.results-table th.sortable { cursor: pointer; user-select: none; }
+.results-table input, .results-table select { width: 100%; min-width: 4.5rem; }
+.results-table tr.add-row td { background: var(--card); }
+.type-select, .entry-type { max-width: 12rem; }

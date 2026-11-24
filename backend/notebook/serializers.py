@@ -2,7 +2,8 @@ from django.contrib.auth import get_user_model
 from django.db.models import Count
 from rest_framework import serializers
 
-from .models import Addendum, Attachment, AuditEvent, Dataset, Experiment, ExperimentVersion, Membership, Project, Sample
+from .models import (Addendum, Attachment, AuditEvent, Dataset, Experiment, ExperimentType, ExperimentVersion, Membership,
+                     Project, ResultRow, Sample)
 
 User = get_user_model()
 
@@ -109,12 +110,14 @@ class ExperimentListSerializer(serializers.ModelSerializer):
     sample_count = serializers.IntegerField(read_only=True, default=0)
     attachment_count = serializers.IntegerField(read_only=True, default=0)
     repeat_of_code = serializers.SerializerMethodField()
+    type_name = serializers.CharField(source='type.name', read_only=True, default='')
+    type_icon = serializers.CharField(source='type.icon', read_only=True, default='')
 
     class Meta:
         model = Experiment
         fields = ['id', 'code', 'project', 'number', 'title', 'status', 'version', 'created_by', 'created_at',
                   'updated_at', 'signed_by', 'signed_at', 'witnessed_by', 'witnessed_at', 'locked', 'sample_count',
-                  'attachment_count', 'repeat_of', 'repeat_of_code']
+                  'attachment_count', 'repeat_of', 'repeat_of_code', 'type', 'type_name', 'type_icon']
         read_only_fields = ['signed_at', 'witnessed_at', 'repeat_of']
 
     def get_repeat_of_code(self, e):
@@ -146,15 +149,26 @@ class ExperimentSerializer(ExperimentListSerializer):
     attachments = AttachmentSerializer(many=True, read_only=True)
     addenda = AddendumSerializer(many=True, read_only=True)
     project_code = serializers.CharField(source='project.code', read_only=True)
+    type_detail = serializers.SerializerMethodField()
     base_version = serializers.IntegerField(write_only=True, required=False,
                                             help_text='The version the edit started from; a newer one means a conflict')
 
     class Meta(ExperimentListSerializer.Meta):
         fields = ExperimentListSerializer.Meta.fields + ['project_code', 'body', 'drawing', 'smiles', 'inchikeys', 'stoich',
                                                          'procedure', 'molecules', 'conditions', 'archive_sha256',
-                                                         'samples', 'attachments', 'addenda', 'base_version']
+                                                         'samples', 'attachments', 'addenda', 'base_version', 'type_detail']
         # repeat_of is set by "Repeat" only: pointing it at any entry would show that entry's title to someone outside its project
         read_only_fields = ['number', 'version', 'created_at', 'updated_at', 'signed_at', 'witnessed_at', 'archive_sha256', 'repeat_of']
+
+    def get_type_detail(self, exp):
+        t = exp.type
+        return ExperimentTypeSerializer(t).data if t else None
+
+    def validate_type(self, t):
+        exp = self.instance
+        if t is not None and t.project_id and exp is not None and t.project_id != exp.project_id:
+            raise serializers.ValidationError('That type belongs to another project.')
+        return t
 
     def get_samples(self, exp):
         qs = exp.samples.select_related('project', 'experiment__project').annotate(dataset_count=Count('datasets'))
@@ -210,3 +224,53 @@ class AuditEventSerializer(serializers.ModelSerializer):
 
     def get_dataset_name(self, e):
         return e.dataset.original_name if e.dataset_id else None
+
+
+class ExperimentTypeSerializer(serializers.ModelSerializer):
+    """An experiment type: its sections, starting headings and results columns (see models.ExperimentType)."""
+    entry_count = serializers.IntegerField(read_only=True, default=None)
+
+    class Meta:
+        model = ExperimentType
+        fields = ['id', 'name', 'icon', 'description', 'project', 'sections', 'headings', 'columns', 'key', 'archived', 'entry_count']
+        read_only_fields = ['key']
+
+    def validate_sections(self, v):
+        if not isinstance(v, list) or any(x not in ExperimentType.SECTIONS for x in v):
+            raise serializers.ValidationError(f'Sections are some of {", ".join(ExperimentType.SECTIONS)}.')
+        return list(dict.fromkeys(v))
+
+    def validate_headings(self, v):
+        if not isinstance(v, list) or any(not isinstance(x, str) for x in v):
+            raise serializers.ValidationError('A list of headings.')
+        return [x.strip()[:80] for x in v if x.strip()][:20]
+
+    def validate_columns(self, v):
+        import re
+        if not isinstance(v, list):
+            raise serializers.ValidationError('A list of columns.')
+        out, keys = [], set()
+        for c in v[:30]:
+            label = str((c or {}).get('label', '')).strip()[:60]
+            if not label:
+                continue
+            key = str(c.get('key') or re.sub(r'[^a-z0-9]+', '_', label.lower()).strip('_') or 'col')[:30]
+            while key in keys:
+                key += '_'
+            keys.add(key)
+            out.append(dict(key=key, label=label, unit=str(c.get('unit', '')).strip()[:30],
+                            kind='number' if c.get('kind') == 'number' else 'text'))
+        return out
+
+
+class ResultRowSerializer(serializers.ModelSerializer):
+    experiment_code = serializers.CharField(source='experiment.code', read_only=True, default=None)
+    sample_code = serializers.CharField(source='sample.code', read_only=True, default=None)
+    created_by = UserSerializer(read_only=True)
+    locked = serializers.BooleanField(read_only=True)
+
+    class Meta:
+        model = ResultRow
+        fields = ['id', 'project', 'type', 'experiment', 'experiment_code', 'sample', 'sample_code', 'values', 'note',
+                  'created_by', 'created_at', 'updated_at', 'locked']
+        read_only_fields = ['project', 'created_at', 'updated_at']

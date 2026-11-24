@@ -212,6 +212,12 @@ the lab's own programs:
 - **Bench mode** (📱 Bench on an entry): big buttons for a phone at the bench, gloves on: its timers, checklist, a
   photo, a quick note with the time. **Dictation** (🎤, off until turned on in Your account): the browser's own speech
   recognition, which sends the sound to its maker (Google, Apple); the notebook only gets the text.
+- **Kinds of experiment**: every entry is a Synthesis (reaction drawn in Kekulex, stoichiometry, conditions), an
+  Assay, a Spectroscopy or Electrochemistry measurement, General, or a kind the lab (PIs, lab managers) or a project
+  (its owners) added. The kind decides the entry's sections, the headings it starts with and the columns of its results
+  table (`ExperimentType`; rows are `ResultRow`, locked with a signed entry and audited). The project's **Data** has a
+  tab per kind with its results (sortable, CSV) and its entries' files; Reactions, Route and Structure search show where
+  the project has syntheses. API: `types/`, `results/`, `results/export/`.
 - **Library** (📚 in the top bar): the lab's past papers, theses, procedures and notes, added by PIs, lab managers
   and administrators (and, to a project's own library, by the graduate students, postdocs and technicians who write in
   that project) (PDF, Word, text or scans; for the whole lab, one research group — its group library — or one

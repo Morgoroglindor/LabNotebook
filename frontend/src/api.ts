@@ -33,7 +33,22 @@ export interface ExperimentListItem {
   version: number; created_by: User; created_at: string; updated_at: string
   signed_by: User | null; signed_at: string | null; witnessed_by: User | null; witnessed_at: string | null; locked: boolean
   sample_count: number; attachment_count: number; repeat_of: number | null; repeat_of_code: string | null
+  type: number | null; type_name: string; type_icon: string
 }
+/** What kind of experiment an entry is: its sections, the headings it starts with, its results table's columns. */
+export type Section = 'drawing' | 'stoich' | 'conditions' | 'samples' | 'results'
+export interface ResultColumn { key: string; label: string; unit: string; kind: 'number' | 'text' }
+export interface ExperimentType {
+  id: number; name: string; icon: string; description: string; project: number | null; sections: Section[]; headings: string[]
+  columns: ResultColumn[]; key: string; archived: boolean; entry_count: number | null; tab?: boolean
+}
+export interface ResultRow {
+  id: number; project: number; type: number; experiment: number | null; experiment_code: string | null; sample: number | null
+  sample_code: string | null; values: Record<string, number | string>; note: string; created_by: User; created_at: string
+  updated_at: string; locked: boolean
+}
+/** Whether an entry of this type has a section (an entry with no type: a synthesis, as before types). */
+export const hasSection = (t: ExperimentType | null | undefined, s: Section) => !t || t.sections.includes(s)
 export interface Attachment { id: number; experiment: number; original_name: string; content_type: string; size: number
   sha256: string; is_image: boolean; uploaded_by: User; uploaded_at: string }
 export interface Addendum { id: number; body: Record<string, unknown>; author: User; created_at: string }
@@ -48,6 +63,7 @@ export interface Experiment extends ExperimentListItem {
   smiles: string; inchikeys: string; stoich: Record<string, Record<string, number | boolean>>; samples: Sample[]
   attachments: Attachment[]; addenda: Addendum[]; procedure: Record<string, any>
   molecules: StoredMolecule[]; archive_sha256: string; conditions: Conditions
+  type_detail: ExperimentType | null
 }
 export interface VersionItem { version: number; title: string; saved_at: string; saved_by: User | null; changes: string[] }
 export interface Plot {

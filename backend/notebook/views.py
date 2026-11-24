@@ -37,9 +37,9 @@ TEMPLATE_SECTIONS = ['Aim', 'Materials and methods', 'Procedure and observations
 TRACKED = ('title', 'status', 'body', 'drawing', 'stoich', 'procedure', 'conditions')        # what a version records as changed
 
 
-def template_body():
+def template_body(headings=None):
     content = []
-    for h in TEMPLATE_SECTIONS:
+    for h in headings or TEMPLATE_SECTIONS:
         content += [{'type': 'heading', 'attrs': {'level': 2}, 'content': [{'type': 'text', 'text': h}]},
                     {'type': 'paragraph'}]
     return {'type': 'doc', 'content': content}
@@ -229,13 +229,25 @@ class ExperimentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins
             template = Template.objects.filter(Q(project__isnull=True) | Q(project=project), pk=int(tpl)).first()
             if template is None:
                 raise ValidationError({'template': 'Unknown template.'})
-        body = request.data.get('body') or (template.body if template else template_body() if tpl not in (False, 'false', 0) else {})
-        exp = Experiment.create_next(project, title=title, created_by=request.user, body=body, status=Experiment.DRAFT)
+        # its type: as asked (an id or a key: 'assay'), else a synthesis, as every entry was before types
+        from .models import ExperimentType
+        from .views_types import project_types
+        want = request.data.get('type')
+        kind = None
+        if want not in (None, ''):
+            kinds = project_types(project)
+            kind = kinds.filter(pk=int(want)).first() if str(want).isdigit() else kinds.filter(key=str(want)).first()
+            if kind is None:
+                raise ValidationError({'type': 'Not an experiment type of this project.'})
+        kind = kind or ExperimentType.synthesis()
+        body = request.data.get('body') or (template.body if template else template_body(kind.headings if kind else None)
+                                            if tpl not in (False, 'false', 0) else {})
+        exp = Experiment.create_next(project, title=title, created_by=request.user, body=body, status=Experiment.DRAFT, type=kind)
         exp.text = plain_text(exp.body)
         exp.save(update_fields=['text'])
         update_links(exp)
         audit(request.user, 'entry created', experiment=exp, version=exp.version, title=title,
-              **({'template': template.name} if template else {}))
+              **({'template': template.name} if template else {}), **({'type': kind.name} if kind else {}))
         return Response(ExperimentSerializer(exp, context={'request': request}).data, status=status.HTTP_201_CREATED)
 
     def update(self, request, *args, **kwargs):
@@ -258,12 +270,21 @@ class ExperimentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins
             ser.validated_data.pop('base_version', None)
             ser.validated_data.pop('project', None)                          # experiments do not move between projects
             before = {f: getattr(exp, f) for f in TRACKED}
+            type_before = exp.type
+            new_type = ser.validated_data.get('type', type_before)
+            if 'type' in ser.validated_data and new_type is not None:
+                from .views_types import project_types
+                if not project_types(exp.project).filter(pk=new_type.pk).exists():
+                    raise ValidationError({'type': 'Not an experiment type of this project.'})
             files_before, data_before = embedded(exp.body, 'fileEmbed'), embedded(exp.body, 'datasetEmbed')
             exp = ser.save()
             if 'body' in ser.validated_data or 'title' in ser.validated_data:
                 exp.text = plain_text(exp.body)
                 exp.save(update_fields=['text'])
                 update_links(exp)
+            if exp.type_id != (type_before.id if type_before else None):        # what kind of experiment it is
+                audit(request.user, 'type changed', experiment=exp, version=exp.version,
+                      **{'from': type_before.name if type_before else '', 'to': exp.type.name if exp.type else ''})
             changed = [f for f in TRACKED if getattr(exp, f) != before[f]]
             if changed:                                                      # every change is a version of its own
                 v = exp.snapshot(request.user, changed).version

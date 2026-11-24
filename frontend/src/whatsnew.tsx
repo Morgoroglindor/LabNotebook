@@ -7,6 +7,11 @@ import { useTitle } from './identity'
 export interface Release { id: number; date: string; title: string; items: string[] }
 
 export const RELEASES: Release[] = [
+  { id: 17, date: '2026-11-24', title: 'Kinds of experiment: not only syntheses', items: [
+    '🧫 Each entry is a kind of experiment — Synthesis, Assay, Spectroscopy, Electrochemistry, General, or your own — and has that kind’s sections: an assay has no reaction drawing, but a results table.',
+    '📊 The project’s Data has a tab for each kind: its results (IC50, λmax, E1/2 …, sortable, exported as CSV) and its entries’ files. Owners add tabs and new kinds with their own columns.',
+    'Reactions, Route and Structure search show in projects that have syntheses.',
+  ] },
   { id: 16, date: '2026-11-23', title: 'Kekulex in the notebook works like the desktop program', items: [
     '⌨ Point at an atom and type o, n, Shift+C (Cl) …; at a bond 1, 2, 3, w, h or a ring size: the desktop’s hotkeys. Ctrl+Z, Ctrl+C / V (SMILES and MOL from anywhere), Ctrl+A, Delete, arrow keys; ? lists them all.',
     '🖱 Right-click for the menu of what is under the mouse; double-click an atom to type its label; what the mouse points at is highlighted.',

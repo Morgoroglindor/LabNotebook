@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import StructureSearch from '../components/StructureSearch'
-import { CATEGORY_NAME, api, canWrite, formatDate, longDay, timeOf, type AuditEvent, type ExperimentListItem, type Member, type Project, type Role, type Sample,
+import { CATEGORY_NAME, api, canWrite, formatDate, longDay, timeOf, type AuditEvent, type ExperimentListItem, type ExperimentType, type Member, type Project, type Role, type Sample,
   type User } from '../api'
 import { eventLine } from '../components/HistoryPanel'
 import { useTitle } from '../identity'
@@ -19,6 +19,13 @@ export default function ProjectPage() {
   const { id } = useParams()
   const [project, setProject] = useState<Project | null>(null)
   const [tab, setTab] = useState<Tab>('experiments')
+  // the tabs about reactions (Reactions, Route, Structure search) only where the project makes things: a synthesis entry
+  const [synthesis, setSynthesis] = useState(true)
+  useEffect(() => {
+    if (!project) return
+    api.get<ExperimentType[]>(`types/?project=${project.id}`).then(ts => setSynthesis(ts.some(t => t.key === 'synthesis' && (t.entry_count || 0) > 0)))
+      .catch(() => setSynthesis(true))
+  }, [project?.id])                                           // eslint-disable-line react-hooks/exhaustive-deps
   const [error, setError] = useState('')
 
   useEffect(() => { api.get<Project>(`projects/${id}/`).then(setProject).catch(e => setError(e.message)) }, [id])
@@ -55,7 +62,8 @@ export default function ProjectPage() {
       ) : project.description && <p className="muted" style={{ marginTop: 0 }}>{project.description}</p>}
       <nav className="tabs">
         {([['experiments', `Notebook (${project.experiment_count})`], ['dashboard', 'Dashboard'], ['reactions', 'Reactions'], ['screening', 'Screening'], ['route', 'Route'], ['samples', `Samples (${project.sample_count})`], ['data', 'Data'], ['methods', 'HPLC methods'],
-          ['structures', 'Structure search'], ['references', 'References'], ['templates', 'Templates'], ['history', 'History'], ['members', 'Members']] as [Tab, string][]).map(([t, label]) => (
+          ['structures', 'Structure search'], ['references', 'References'], ['templates', 'Templates'], ['history', 'History'], ['members', 'Members']] as [Tab, string][])
+          .filter(([t]) => synthesis || !['reactions', 'route', 'structures'].includes(t) || tab === t).map(([t, label]) => (
           <button key={t} className={tab === t ? 'tab active' : 'tab'} onClick={() => setTab(t)}>{label}</button>
         ))}
       </nav>

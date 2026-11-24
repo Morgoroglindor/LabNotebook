@@ -51,7 +51,8 @@ def repeat(request, exp):
     title = (request.data.get('title') or '').strip() or f'Repeat of {exp.title}'
     new = Experiment.create_next(exp.project, title=title[:300], created_by=request.user, body=body,
                                  status=Experiment.DRAFT, drawing=exp.drawing, smiles=exp.smiles,
-                                 inchikeys=exp.inchikeys, molecules=exp.molecules, stoich=exp.stoich, repeat_of=exp)
+                                 inchikeys=exp.inchikeys, molecules=exp.molecules, stoich=exp.stoich, repeat_of=exp,
+                                 type=exp.type)
     from .textutil import plain_text, update_links
     new.text = plain_text(new.body)
     new.save(update_fields=['text'])
