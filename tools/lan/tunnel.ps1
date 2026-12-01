@@ -16,6 +16,10 @@ $envFile = Join-Path $project '.env'
 # docker writes its progress to the error stream: not a failure (check $LASTEXITCODE instead)
 function Compose { $ErrorActionPreference = 'Continue'; wsl.exe -d Debian -u root --cd "$project" -- docker compose --profile tunnel @args 2>&1 | ForEach-Object { "$_" } }
 function Answers($url) {
+    # as the rest of the world sees it: public DNS (over HTTPS), so a Tailscale app on this PC, which would send the
+    # request inside the tailnet instead of through Funnel, does not make a working address look dead
+    $code = & curl.exe -s -m 20 -o NUL -w '%{http_code}' --doh-url https://cloudflare-dns.com/dns-query "$url/api/auth/me/" 2>$null
+    if ($code -eq '200') { return $true }
     try { return (Invoke-WebRequest "$url/api/auth/me/" -UseBasicParsing -TimeoutSec 10).StatusCode -eq 200 } catch { return $false }
 }
 function Show($link, $note) {
@@ -56,6 +60,65 @@ foreach ($i in 1..60) {
     Compose exec -T backend python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/auth/me/')" | Out-Null
     if ($LASTEXITCODE -eq 0) { break }
     Start-Sleep -Seconds 2
+}
+
+# a fixed address without a domain (Tailscale Funnel: TS_AUTHKEY in .env) replaces the quick links; its address
+# (labnotebook.<tailnet>.ts.net) is asked of Tailscale and written into .env as PUBLIC_HOST
+if ($envText -match '(?m)^TS_AUTHKEY=\S') {
+    function Funnel { $ErrorActionPreference = 'Continue'; wsl.exe -d Debian -u root --cd "$project" -- docker compose --profile funnel @args 2>&1 | ForEach-Object { "$_" } }
+    $ErrorActionPreference = 'Continue'
+    Compose rm -sf tunnel | Out-Null                        # no quick link next to the fixed one
+    $ErrorActionPreference = 'Stop'
+    Funnel up -d web funnel | Out-Null
+    $hostName = $null; $state = ''
+    foreach ($i in 1..60) {
+        Start-Sleep -Seconds 2
+        $json = (Funnel exec -T funnel tailscale status --json) -join "`n"
+        try { $st = $json | ConvertFrom-Json } catch { continue }
+        $state = $st.BackendState
+        if ($state -eq 'Running' -and $st.Self.DNSName) { $hostName = $st.Self.DNSName.TrimEnd('.'); break }
+        if ($state -eq 'NeedsLogin' -and $i -gt 10) { break }
+    }
+    if (-not $hostName) {
+        Funnel logs --tail 20 funnel
+        throw "Tailscale did not connect (state: $state). Is TS_AUTHKEY in .env a valid, unused auth key?"
+    }
+    # PUBLIC_HOST: the notebook accepts logins from it; TUNNEL_ORIGIN: the link autostart.ps1 watches (and the Status page shows)
+    $lines = @(Get-Content $envFile | Where-Object { $_ -notmatch '^(PUBLIC_HOST|TUNNEL_ORIGIN)=' }) + "PUBLIC_HOST=$hostName" + "TUNNEL_ORIGIN=https://$hostName"
+    if ($envText -notmatch "(?m)^PUBLIC_HOST=$([regex]::Escape($hostName))\s*$" -or $envText -notmatch "(?m)^TUNNEL_ORIGIN=https://$([regex]::Escape($hostName))\s*$") {
+        [IO.File]::WriteAllText($envFile, (($lines -join "`n") + "`n"))      # the notebook accepts logins from it
+        Compose up -d backend | Out-Null
+    }
+    $link = "https://$hostName"
+    foreach ($i in 1..60) { if (Answers $link) { break }; Start-Sleep -Seconds 3 }    # the first certificate takes a minute
+    if (-not (Answers $link)) {
+        Funnel logs --tail 20 funnel
+        throw "$link does not answer yet. In Tailscale's admin console: DNS → HTTPS Certificates on, and Funnel allowed (Access controls)."
+    }
+    Show $link 'The fixed address: the same every day.'
+    exit
+}
+
+# a fixed address (named tunnel: PUBLIC_HOST and TUNNEL_TOKEN in .env) replaces the quick links
+$public = ([regex]::Match($envText, '(?m)^PUBLIC_HOST=(\S+)\s*$')).Groups[1].Value
+if ($public -and $envText -match '(?m)^TUNNEL_TOKEN=\S') {
+    $ErrorActionPreference = 'Continue'
+    Compose rm -sf tunnel | Out-Null                        # no quick link next to the fixed one
+    wsl.exe -d Debian -u root --cd "$project" -- docker compose --profile named up -d --build web named-tunnel 2>&1 | Out-Null
+    $ErrorActionPreference = 'Stop'
+    $link = "https://$public"
+    if ($envText -notmatch "(?m)^TUNNEL_ORIGIN=$([regex]::Escape($link))\s*$") {          # the link autostart.ps1 watches
+        $lines = @(Get-Content $envFile | Where-Object { $_ -notmatch '^TUNNEL_ORIGIN=' }) + "TUNNEL_ORIGIN=$link"
+        [IO.File]::WriteAllText($envFile, (($lines -join "`n") + "`n"))
+        Compose up -d backend | Out-Null
+    }
+    foreach ($i in 1..30) { if (Answers $link) { break }; Start-Sleep -Seconds 2 }
+    if (-not (Answers $link)) {
+        wsl.exe -d Debian -u root --cd "$project" -- docker compose --profile named logs --tail 15 named-tunnel
+        throw "The fixed address $link does not answer yet: see the tunnel's log above (is its service HTTP web:8081 in Cloudflare?)"
+    }
+    Show $link 'The fixed address: the same every day.'
+    exit
 }
 
 # a tunnel that is running and answers keeps its link (unless -New); a few tries, so a slow answer does not lose it

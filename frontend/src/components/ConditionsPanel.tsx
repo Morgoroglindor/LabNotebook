@@ -1,18 +1,23 @@
-import type { Conditions } from '../api'
+import type { ConditionField, Conditions } from '../api'
 
-const FIELDS: [keyof Conditions, string, string][] = [
-  ['temperature', 'Temperature', '65 °C, reflux, rt'], ['time', 'Time', '4 h, overnight'], ['solvent', 'Solvent', 'MeOH (0.1 M)'],
-  ['atmosphere', 'Atmosphere', 'N₂, air, Ar'], ['scale', 'Scale', '1.28 mmol (from the table if empty)'], ['notes', 'Other', 'catalyst, pH, light …'],
+// a synthesis's, and any kind's that says none of its own
+export const SYNTHESIS_FIELDS: ConditionField[] = [
+  { key: 'temperature', label: 'Temperature', placeholder: '65 °C, reflux, rt' }, { key: 'time', label: 'Time', placeholder: '4 h, overnight' },
+  { key: 'solvent', label: 'Solvent', placeholder: 'MeOH (0.1 M)' }, { key: 'atmosphere', label: 'Atmosphere', placeholder: 'N₂, air, Ar' },
+  { key: 'scale', label: 'Scale', placeholder: '1.28 mmol (from the table if empty)' }, { key: 'notes', label: 'Other', placeholder: 'catalyst, pH, light …' },
 ]
 
-/** The reaction conditions as fields (not only in the text), so the project's reaction table can sort and compare them. */
-export default function ConditionsPanel({ value, onChange, editable, scale }: { value: Conditions; onChange: (c: Conditions) => void; editable: boolean; scale?: string }) {
+/** The conditions as fields (not only in the text), so the project's tables can sort and compare them: a synthesis's
+ *  temperature, time, solvent …, or the fields of the entry's kind (an assay's cells and doses, a voltammetry's
+ *  electrolyte and electrodes). */
+export default function ConditionsPanel({ value, onChange, editable, scale, fields }: { value: Conditions; onChange: (c: Conditions) => void; editable: boolean; scale?: string; fields?: ConditionField[] }) {
+  const v = (value || {}) as Record<string, string>
   return (
     <div className="conditions">
-      {FIELDS.map(([key, label, ph]) => (
+      {(fields?.length ? fields : SYNTHESIS_FIELDS).map(({ key, label, placeholder: ph }) => (
         <label key={key}>{label}
-          <input defaultValue={value?.[key] || ''} readOnly={!editable} placeholder={key === 'scale' && scale ? scale : ph}
-            onBlur={e => { const v = e.target.value.trim(); if (v !== (value?.[key] || '')) onChange({ ...value, [key]: v }) }}
+          <input defaultValue={v[key] || ''} readOnly={!editable} placeholder={key === 'scale' && scale ? scale : ph}
+            onBlur={e => { const t = e.target.value.trim(); if (t !== (v[key] || '')) onChange({ ...value, [key]: t }) }}
             onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
         </label>
       ))}

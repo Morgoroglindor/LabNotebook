@@ -41,10 +41,13 @@ export interface ResultColumn { key: string; label: string; unit: string; kind: 
 export interface ExperimentType {
   id: number; name: string; icon: string; description: string; project: number | null; sections: Section[]; headings: string[]
   columns: ResultColumn[]; key: string; archived: boolean; entry_count: number | null; tab?: boolean
+  conditions: ConditionField[]
 }
+/** A condition an entry of a kind notes as a field (an assay's cells, an electrochemistry's electrolyte …). */
+export interface ConditionField { key: string; label: string; placeholder: string }
 export interface ResultRow {
   id: number; project: number; type: number; experiment: number | null; experiment_code: string | null; sample: number | null
-  sample_code: string | null; values: Record<string, number | string>; note: string; created_by: User; created_at: string
+  sample_code: string | null; dataset?: number | null; values: Record<string, number | string>; note: string; created_by: User; created_at: string
   updated_at: string; locked: boolean
 }
 /** Whether an entry of this type has a section (an entry with no type: a synthesis, as before types). */
@@ -70,6 +73,7 @@ export interface Plot {
   id: string; title: string; xlabel: string; ylabel: string; note?: string
   traces: { name: string; x: (number | null)[]; y: (number | null)[] }[]
   marks?: { x: number; label: string }[]
+  xreverse?: boolean                                  // NMR: δ falls to the right
 }
 export interface Dataset {
   id: number; project: number | null; experiment: number | null; experiment_code: string | null; label: string
@@ -77,6 +81,7 @@ export interface Dataset {
   technique: string; technique_label: string; reader: string; status: 'parsed' | 'failed' | 'stored' | 'reading'; error: string
   summary: Record<string, any>; notes: string; uploaded_by: User; uploaded_at: string; method?: number | null; method_name?: string | null
   preview?: { plots?: Plot[] }
+  analysis?: { layout?: any; fit?: any }
 }
 
 /** Where a data file opens: in its entry (the Data section), or on its sample's page when it is of a sample. */

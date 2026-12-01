@@ -223,8 +223,10 @@ class Dataset(models.Model):
     the reader made of it and can be made again (re-parse) when a reader improves."""
     LC, UVVIS, FLUOR, IR, RAMAN, XRD, CD, KINETICS, OTHER = ('lc', 'uv-vis', 'fluorescence', 'ir', 'raman', 'xrd', 'cd',
                                                             'kinetics', 'other')
+    EC, PLATE, NMR = 'electrochemistry', 'plate', 'nmr'
     TECHNIQUES = [(LC, 'Chromatography (LC / GC / MS)'), (UVVIS, 'UV-vis'), (FLUOR, 'Fluorescence'), (IR, 'Infrared'),
                   (RAMAN, 'Raman'), (XRD, 'X-ray diffraction'), (CD, 'Circular dichroism'), (KINETICS, 'Kinetics'),
+                  (EC, 'Electrochemistry'), (PLATE, 'Plate reader'), (NMR, 'NMR'),
                   (OTHER, 'Other')]
     PARSED, FAILED, STORED, READING = 'parsed', 'failed', 'stored', 'reading'
     STATUSES = [(PARSED, 'Read'), (FAILED, 'Could not be read'), (STORED, 'Stored only'), (READING, 'Being read')]
@@ -249,6 +251,8 @@ class Dataset(models.Model):
                                help_text='The data as the reader read it (numpy .npz), for the interactive viewers; '
                                          'made again from the raw file whenever needed')
     notes = models.TextField(blank=True)
+    analysis = models.JSONField(default=dict, blank=True,
+                                help_text="What was made of the reading: a plate's layout and its dose-response fits")
     hint = models.CharField(max_length=20, default='auto', help_text='How the file is to be read (auto, lc, spectrum)')
     method = models.ForeignKey('LCMethod', on_delete=models.SET_NULL, null=True, blank=True, related_name='runs',
                                help_text='The HPLC method the run used')
@@ -391,6 +395,9 @@ class ExperimentType(models.Model):
     headings = models.JSONField(default=list, blank=True, help_text='The headings a new entry of this type starts with')
     columns = models.JSONField(default=list, blank=True,
                                help_text='The results table: [{key, label, unit, kind: number | text}]')
+    conditions = models.JSONField(default=list, blank=True,
+                                  help_text="The conditions an entry notes as fields: [{key, label, placeholder}]; "
+                                            "empty: a synthesis's (temperature, time, solvent, atmosphere, scale)")
     key = models.CharField(max_length=20, blank=True, help_text='synthesis, assay, … for the ones every lab starts with')
     projects = models.ManyToManyField(Project, blank=True, related_name='type_tabs',
                                       help_text='Projects that show this lab-wide type as a tab of their Data')
@@ -419,6 +426,8 @@ class ResultRow(models.Model):
     type = models.ForeignKey(ExperimentType, on_delete=models.PROTECT, related_name='results')
     experiment = models.ForeignKey(Experiment, on_delete=models.PROTECT, null=True, blank=True, related_name='results')
     sample = models.ForeignKey('Sample', on_delete=models.PROTECT, null=True, blank=True, related_name='results')
+    dataset = models.ForeignKey('Dataset', on_delete=models.SET_NULL, null=True, blank=True, related_name='results',
+                                help_text='The data file the values were read from, if any')
     values = models.JSONField(default=dict, blank=True)
     note = models.CharField(max_length=300, blank=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
@@ -771,6 +780,22 @@ class ShareLink(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+
+
+class PlateLayout(models.Model):
+    """A plate layout kept for the next plates ("our MTT plate": blanks in column 1, controls in 12, three compounds in
+    triplicate, doses 100 µM 1:2 across): the form of the plate view, applied to a new plate with one click."""
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name='plate_layouts')
+    name = models.CharField(max_length=120)
+    form = models.JSONField(default=dict)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name
 
 
 class LCMethod(models.Model):

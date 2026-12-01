@@ -7,6 +7,19 @@ import { useTitle } from './identity'
 export interface Release { id: number; date: string; title: string; items: string[] }
 
 export const RELEASES: Release[] = [
+  { id: 20, date: '2026-11-26', title: 'NMR, calculations and figures for papers', items: [
+    '🧲 NMR spectra are read: a Bruker experiment folder as a .zip (processed in TopSpin) or a JCAMP-DX export. ¹H gives the line for the SI — δ 4.12 (q, J = 7.1 Hz, 2H) … — with the solvent named, not counted; the characterisation paragraph takes it.',
+    '∑ Calculations under an entry’s files: potentials vs Fc/Fc⁺ and vs SHE, a scan-rate series with the diffusion coefficient (Randles–Ševčík), the relative quantum yield against a standard; ε from the absorbance and the entry’s concentration goes to the results.',
+    '🧫 Plate layouts are kept for the next plates, and kinetic plates (a read every minute) are fitted on the initial rate, the final read or the area.',
+    '📊 Results across projects (top bar): every IC50 below 10 µM, every E1/2 between 0.2 and 0.4 V …, with their entries, as CSV.',
+    '📄 Every plot’s toolbar saves a figure for a paper: SVG or PNG at 600 dpi, one journal column wide, black on white.',
+  ] },
+  { id: 19, date: '2026-11-25', title: 'Results from the data: voltammograms, plates, spectra', items: [
+    '⚡ Cyclic voltammograms are read (CH Instruments, Gamry .DTA, BioLogic .mpt, Autolab, any Potential / Current table): Epa, Epc, E1/2, ΔEp and the scan rate.',
+    '🧫 Plate reader exports (Excel or text, 6 to 384 wells): lay out blanks, controls, compounds and doses in a few fields, and the dose-response curves give each compound’s IC50.',
+    '＋ A file in an entry offers its row for the results table — λmax and solvent of a spectrum, E1/2 of a voltammogram, the IC50s of a plate — added with one click.',
+    'Each kind of experiment notes its own conditions: an assay its cells, doses and readout; electrochemistry its electrolyte and electrodes. Owners set them in “Edit this kind”.',
+  ] },
   { id: 18, date: '2026-11-24', title: 'Data belongs to the entry', items: [
     '📈 Drop instrument files straight on an entry: its new Data section keeps them, reads them and opens them there. No sample needed (say which one was measured, if you like).',
     '⤒ A kind’s tab on the project’s Data uploads to an entry of that kind, or a new one made for the files.',

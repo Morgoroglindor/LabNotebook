@@ -399,8 +399,11 @@ def _addresses():
     """Where the notebook can be opened: its domain, this PC's local-network address (tools/lan/share.ps1) and the
     public test link (tools/lan/tunnel.ps1 writes TUNNEL_ORIGIN into .env and restarts the backend when it changes)."""
     out = []
+    public = os.environ.get('PUBLIC_HOST', '').strip()
+    if public:
+        out.append(dict(kind='public', url=f'https://{public}', label='Fixed link (any network)'))
     tunnel = os.environ.get('TUNNEL_ORIGIN', '').strip()
-    if tunnel:
+    if tunnel and tunnel != f'https://{public}':
         out.append(dict(kind='tunnel', url=tunnel, label='Link for testers (any network)'))
     lan = os.environ.get('LAN_ADDRESS', '').strip()
     if lan and lan != '127.0.0.1':

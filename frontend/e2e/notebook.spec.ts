@@ -384,7 +384,7 @@ test("status: files unchanged, browser errors reported; what's new shown once", 
   await page.getByLabel('User name').fill('ana')
   await page.getByLabel('Password').fill(PW)
   await page.getByRole('button', { name: 'Log in' }).click()
-  await expect(page.locator('.whats-new')).toContainText('Data belongs to the entry')
+  await expect(page.locator('.whats-new')).toContainText('NMR, calculations and figures for papers')
   await page.locator('.whats-new').getByRole('button', { name: 'Got it' }).click()
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible()
@@ -540,4 +540,25 @@ test('data belongs to the entry: a fluorescence file dropped on a spectroscopy e
   await expect(data.locator('.file-card')).toContainText('522')
   await expect(page).toHaveURL(/\?d=\d+/)
   await expect(data.locator('.entry-data-view')).toBeVisible()
+})
+
+test('a voltammogram in an electrochemistry entry fills its results; the kind has its own conditions', async ({ page }) => {
+  await login(page, 'ana')
+  await page.getByText('Browser test project').click()
+  await page.getByLabel('Kind of experiment').selectOption({ label: '⚡ Electrochemistry' })
+  await page.getByRole('button', { name: '＋ New entry for today' }).click()
+  await expect(page.locator('.conditions')).toContainText('Working electrode')
+  const e = [], i = []
+  for (let k = 0; k < 2; k++) {
+    for (let x = -0.2; x < 0.7; x += 0.002) { e.push(x); i.push(5e-6 * Math.exp(-(((x - 0.28) / 0.05) ** 2)) + 4e-7) }
+    for (let x = 0.7; x > -0.2; x -= 0.002) { e.push(x); i.push(-5e-6 * Math.exp(-(((x - 0.22) / 0.05) ** 2)) - 4e-7) }
+  }
+  const text = 'Cyclic Voltammetry\nScan Rate (V/s) = 0.1\n\nPotential/V, Current/A\n' + e.map((x, k) => `${x.toFixed(3)}, ${i[k].toExponential(4)}`).join('\n')
+  const data = page.locator('section.entry-data')
+  await expect(data.getByText('No data files yet: drop them above.')).toBeVisible()
+  await data.locator('input[type=file]').setInputFiles({ name: 'ferrocene.txt', mimeType: 'text/plain', buffer: Buffer.from(text) })
+  await expect(data.locator('.file-card')).toContainText('E1/2 0.250 V')
+  await expect(page.locator('.results-from-file')).toContainText('Scan rate 100')
+  await page.locator('.results-from-file').getByRole('button', { name: '＋ Add to the results' }).click()
+  await expect(page.locator('.results-table tbody tr').first()).toContainText('0.25')
 })

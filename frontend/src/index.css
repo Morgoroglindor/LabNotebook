@@ -817,3 +817,33 @@ tr.picked td { background: var(--accent-soft); }
 /* Upload on a kind's tab of the project's Data */
 .kind-upload { margin: .4rem 0 1rem; }
 .kind-upload-open { margin: .4rem 0 1rem; display: inline-block; }
+
+/* Plate reader plates: the wells as a heat map, the layout form, the fitted curves */
+.plate-grid { display: grid; gap: 3px; margin: .5rem 0; overflow-x: auto; }
+.plate-head { font-size: .72rem; color: var(--muted); text-align: center; align-self: center; }
+.well { border: 2px solid var(--border); border-radius: 6px; padding: .2rem .1rem; min-height: 2.6rem; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; font-size: .68rem; line-height: 1.15; cursor: pointer; color: var(--text); }
+.well .r { color: var(--muted); font-size: .62rem; }
+.well.blank { border-style: dashed; }
+.well.control { border-color: #2E9E5B; }
+.well.skip { opacity: .35; text-decoration: line-through; }
+.plate-form { display: flex; flex-wrap: wrap; gap: .5rem .8rem; align-items: flex-end; margin: .6rem 0; }
+.plate-form label { display: flex; flex-direction: column; font-size: .8rem; }
+.plate-form input, .plate-form select { width: 7rem; }
+.plate-groups { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; width: 100%; }
+.plate-group { display: inline-flex; gap: .25rem; border-left: 4px solid; padding-left: .35rem; }
+.plate-group input { width: 9rem; }
+.plate-fit table { margin-top: .5rem; }
+.results-from-file { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin: .5rem 0; }
+.results-from-file ul { margin: .2rem 0; width: 100%; }
+.cv-facts { margin: .4rem .8rem; }
+
+/* Calculations under an entry's files; NMR multiplets */
+.calculations { margin: .8rem 0; padding: .6rem .8rem; }
+.calculations summary { cursor: pointer; }
+.calc { margin-top: .7rem; }
+.calc h4 { margin: .2rem 0 .4rem; font-size: .9rem; }
+.calc-form { display: flex; flex-wrap: wrap; gap: .4rem .8rem; align-items: flex-end; margin-bottom: .4rem; }
+.calc-form label { display: flex; flex-direction: column; font-size: .8rem; }
+.nmr-facts { margin: .4rem .8rem; }
+.nmr-facts table { max-width: 40rem; }

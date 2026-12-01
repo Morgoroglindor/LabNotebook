@@ -7,8 +7,8 @@ import { api, type ExperimentListItem, type ExperimentType, type ResultRow, type
 
 const cell = (v: number | string | undefined) => (v === undefined || v === '' ? '' : typeof v === 'number' ? String(Number(v.toPrecision(6))) : v)
 
-export default function ResultsTable({ project, type, experiment, editable, compact = false }: {
-  project: number; type: ExperimentType; experiment?: { id: number; code: string; locked: boolean }; editable: boolean; compact?: boolean
+export default function ResultsTable({ project, type, experiment, editable, compact = false, reload = 0 }: {
+  project: number; type: ExperimentType; experiment?: { id: number; code: string; locked: boolean }; editable: boolean; compact?: boolean; reload?: number
 }) {
   const [rows, setRows] = useState<ResultRow[] | null>(null)
   const [samples, setSamples] = useState<Sample[]>([])
@@ -24,7 +24,7 @@ export default function ResultsTable({ project, type, experiment, editable, comp
     load()
     api.get<Sample[]>(`samples/?project=${project}`).then(setSamples).catch(() => setSamples([]))
     if (!experiment) api.get<ExperimentListItem[]>(`experiments/?project=${project}`).then(es => setEntries(es.filter(e => e.type === type.id && !e.locked))).catch(() => setEntries([]))
-  }, [project, type.id, experiment?.id])                    // eslint-disable-line react-hooks/exhaustive-deps
+  }, [project, type.id, experiment?.id, reload])            // eslint-disable-line react-hooks/exhaustive-deps
 
   const canAdd = editable && !(experiment && experiment.locked)
   const mySamples = experiment ? samples.filter(s => s.experiment === experiment.id) : samples

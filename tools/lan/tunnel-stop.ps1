@@ -7,6 +7,10 @@ $project = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 function Compose { $ErrorActionPreference = 'Continue'; wsl.exe -d Debian -u root --cd "$project" -- docker compose --profile tunnel @args 2>&1 | ForEach-Object { "$_" } }
 
 Compose rm -sf tunnel | Out-Null
+$ErrorActionPreference = 'Continue'
+wsl.exe -d Debian -u root --cd "$project" -- docker compose --profile named rm -sf named-tunnel 2>&1 | Out-Null   # the fixed address too
+wsl.exe -d Debian -u root --cd "$project" -- docker compose --profile funnel rm -sf funnel 2>&1 | Out-Null   # and the Tailscale Funnel one
+$ErrorActionPreference = 'Stop'
 $envFile = Join-Path $project '.env'
 $lines = @(Get-Content $envFile | Where-Object { $_ -notmatch '^TUNNEL_ORIGIN=' })
 [IO.File]::WriteAllText($envFile, (($lines -join "`n") + "`n"))

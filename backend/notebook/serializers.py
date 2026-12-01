@@ -1,3 +1,4 @@
+import re
 from django.contrib.auth import get_user_model
 from django.db.models import Count
 from rest_framework import serializers
@@ -210,7 +211,7 @@ class DatasetListSerializer(serializers.ModelSerializer):
 
 class DatasetSerializer(DatasetListSerializer):
     class Meta(DatasetListSerializer.Meta):
-        fields = DatasetListSerializer.Meta.fields + ['preview']
+        fields = DatasetListSerializer.Meta.fields + ['preview', 'analysis']
         read_only_fields = fields
 
 
@@ -243,8 +244,24 @@ class ExperimentTypeSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = ExperimentType
-        fields = ['id', 'name', 'icon', 'description', 'project', 'sections', 'headings', 'columns', 'key', 'archived', 'entry_count']
+        fields = ['id', 'name', 'icon', 'description', 'project', 'sections', 'headings', 'columns', 'conditions', 'key',
+                  'archived', 'entry_count']
         read_only_fields = ['key']
+
+    def validate_conditions(self, v):
+        if not isinstance(v, list) or len(v) > 20:
+            raise serializers.ValidationError('A list of up to 20 fields.')
+        out, seen = [], set()
+        for c in v:
+            label = str((c or {}).get('label', '')).strip()[:40] if isinstance(c, dict) else ''
+            if not label:
+                continue
+            key = str(c.get('key') or '').strip()[:30] or re.sub(r'[^a-z0-9]+', '_', label.lower()).strip('_')[:30] or 'field'
+            while key in seen:
+                key += '_'
+            seen.add(key)
+            out.append(dict(key=key, label=label, placeholder=str(c.get('placeholder', '')).strip()[:80]))
+        return out
 
     def validate_sections(self, v):
         if not isinstance(v, list) or any(x not in ExperimentType.SECTIONS for x in v):
@@ -282,6 +299,6 @@ class ResultRowSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = ResultRow
-        fields = ['id', 'project', 'type', 'experiment', 'experiment_code', 'sample', 'sample_code', 'values', 'note',
-                  'created_by', 'created_at', 'updated_at', 'locked']
+        fields = ['id', 'project', 'type', 'experiment', 'experiment_code', 'sample', 'sample_code', 'dataset', 'values',
+                  'note', 'created_by', 'created_at', 'updated_at', 'locked']
         read_only_fields = ['project', 'created_at', 'updated_at']

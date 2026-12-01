@@ -4,7 +4,7 @@ instruments - read an uploaded instrument file with the readers of LC viewer and
     result = instruments.read_file(path, original_name, hint='auto')
     result.technique, result.reader, result.summary, result.preview
 
-hint: 'auto' (by the file), 'lc' (chromatography) or 'spectrum'. Raises ReadError with a message for the user when no
+hint: 'auto' (by the file), 'lc' (chromatography), 'spectrum', 'cv' (a potential sweep) or 'plate' (a plate reader). Raises ReadError with a message for the user when no
 reader can read the file; the upload is then kept as a stored file (status 'failed') so nothing is lost.
 """
 import os
@@ -72,7 +72,12 @@ def _unzip(path):
 
 
 def _zip_target(folder):
-    """The data inside an unzipped upload: a vendor folder (.D / .raw / .d) if there is one, else its only file."""
+    """The data inside an unzipped upload: a Bruker NMR experiment (acqus and pdata), a vendor folder (.D / .raw / .d)
+    if there is one, else its only file."""
+    from .nmr import find_bruker
+    bruker = find_bruker(folder)
+    if bruker:
+        return bruker
     for dirpath, dirnames, _files in os.walk(folder):
         for d in sorted(dirnames):
             if d.lower().endswith(FOLDER_EXT):
@@ -84,7 +89,7 @@ def _zip_target(folder):
 
 
 def read_file(path, original_name, hint='auto'):
-    from . import lc, spectra                                    # numpy / scipy load on the first upload only
+    from . import electrochem, lc, nmr, plate, spectra           # numpy / scipy load on the first upload only
     ext = os.path.splitext(original_name)[1].lower()
     if ext == '.zip':
         if not zipfile.is_zipfile(path):
@@ -92,10 +97,26 @@ def read_file(path, original_name, hint='auto'):
         target = _zip_target(_unzip(path))
         name = os.path.basename(os.path.normpath(target))
         if os.path.isdir(target):
+            if nmr.is_bruker(target):
+                return nmr.read_bruker(target, name)
             return lc.read(target, name)
         return read_file(target, name, hint)
     tries = []
-    if hint == 'lc':
+    if ext == '.jdf':
+        raise ReadError('JEOL .jdf files are not read: export the processed spectrum from Delta as JCAMP-DX (.jdx)')
+    if hint == 'nmr':
+        tries = [nmr.read_jcamp]
+    elif hint == 'auto' and ext in ('.jdx', '.dx', '.jcamp') and nmr.is_jcamp_nmr(path):
+        tries = [nmr.read_jcamp]
+    elif hint == 'cv':
+        tries = [electrochem.read]
+    elif hint == 'plate':
+        tries = [plate.read]
+    elif hint not in ('lc', 'spectrum') and (ext in electrochem.EC_EXT or (ext in SHARED_EXT and electrochem.claims(path, ext))):
+        tries = [electrochem.read, spectra.read, lc.read]
+    elif hint not in ('lc', 'spectrum') and plate.claims(path, ext):
+        tries = [plate.read, spectra.read, lc.read]
+    elif hint == 'lc':
         tries = [lc.read]
     elif hint == 'spectrum':
         tries = [spectra.read]

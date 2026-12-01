@@ -4,8 +4,9 @@
 // right there.
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { api, formatDate, formatSize, type Dataset, type ExperimentListItem, type ExperimentType, type Sample } from '../api'
+import { api, formatDate, formatSize, type Dataset, type ExperimentListItem, type ExperimentType, type ResultRow, type Sample } from '../api'
 import DatasetView, { headline, programOf } from './DatasetView'
+import Calculations from './Calculations'
 import { track } from '../telemetry'
 
 const FORMATS = 'LC viewer: .lcd, .qgd, .cdf, mzML, Agilent .D / Waters .raw folders as .zip · Xpectra: UV-vis, fluorescence, IR (.DSW, .BSW, JASCO, JCAMP, SPC, OPUS, CSV …)'
@@ -41,12 +42,15 @@ function Uploader({ busy, onFiles, children }: { busy: string; onFiles: (f: File
   )
 }
 
-const HINTS = <><option value="auto">Read as: automatic</option><option value="lc">Read as: chromatogram</option><option value="spectrum">Read as: spectra</option></>
+const HINTS = <><option value="auto">Read as: automatic</option><option value="lc">Read as: chromatogram</option><option value="spectrum">Read as: spectra</option>
+  <option value="cv">Read as: voltammogram</option><option value="nmr">Read as: NMR (JCAMP)</option><option value="plate">Read as: plate reader</option></>
 
 /** The Data section of an entry: drop files on it, its files as cards, and the one open in the viewer. */
-export default function EntryData({ experimentId, samples, datasets, write, onChanged }: {
+export default function EntryData({ experimentId, samples, datasets, write, onChanged, type, onResults, conditions }: {
   experimentId: number; samples: Sample[]; datasets: Dataset[]; write: boolean; onChanged: () => void
+  type?: ExperimentType | null; onResults?: () => void; conditions?: Record<string, string>
 }) {
+  const [tick, setTick] = useState(0)                      // a file read again or a plate fitted: its results again
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const [sample, setSample] = useState('')
@@ -107,12 +111,15 @@ export default function EntryData({ experimentId, samples, datasets, write, onCh
           ))}
         </div>
       )}
+      <Calculations datasets={datasets} conditions={conditions || {}} />
       {opened && (
         <div className="entry-data-view" ref={view}>
           <div className="row-actions"><b>{opened.original_name}</b>
             {opened.sample && <span className="muted small">· sample <Link to={`/s/${opened.sample}?d=${opened.id}`}>{opened.sample_code}</Link></span>}
             <span className="spacer" /><button className="small ghost" onClick={() => setOpen(null)}>Close</button></div>
-          <DatasetView key={opened.id} id={opened.id} write={write} onChanged={onChanged} />
+          {type && type.columns.length > 0 && opened.status === 'parsed' &&
+            <ResultsFromFile d={opened} type={type} experimentId={experimentId} write={write} tick={tick} onAdded={() => onResults?.()} />}
+          <DatasetView key={opened.id} id={opened.id} write={write} onChanged={() => { setTick(t => t + 1); onChanged() }} />
         </div>
       )}
     </section>
@@ -158,6 +165,46 @@ export function KindUpload({ project, type, onDone }: { project: number; type: E
       </Uploader>
       {made && <p className="small">{made.files === 1 ? 'The file is' : `${made.files} files are`} in <Link to={`/e/${made.id}`}>{made.code}</Link>: open the entry to see {made.files === 1 ? 'it' : 'them'} and write it up.</p>}
       {error && <p className="error small">{error}</p>}
+    </div>
+  )
+}
+
+interface Proposal { values: Record<string, number | string>; sample: number | null; label: string; note: string }
+
+/** What the open file gives for the entry's results table (λmax, E1/2, a plate's IC50s …), added with one click. */
+function ResultsFromFile({ d, type, experimentId, write, tick, onAdded }: {
+  d: Dataset; type: ExperimentType; experimentId: number; write: boolean; tick: number; onAdded: () => void
+}) {
+  const [rows, setRows] = useState<Proposal[] | null>(null)
+  const [had, setHad] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const load = () => {
+    api.get<Proposal[]>(`datasets/${d.id}/results/?type=${type.id}`).then(setRows).catch(() => setRows([]))
+    api.get<ResultRow[]>(`results/?project=${d.project}&type=${type.id}&experiment=${experimentId}`)
+      .then(rs => setHad(rs.filter(r => r.dataset === d.id).length)).catch(() => setHad(0))
+  }
+  useEffect(load, [d.id, type.id, tick])                     // eslint-disable-line react-hooks/exhaustive-deps
+  if (!rows || !rows.length) return null
+  const label = (k: string) => type.columns.find(c => c.key === k)
+  const show = (p: Proposal) => Object.entries(p.values).map(([k, v]) => {
+    const c = label(k)
+    return `${c?.label || k} ${typeof v === 'number' ? Number(v.toPrecision(5)) : v}${c?.unit && typeof v === 'number' ? ` ${c.unit}` : ''}`
+  }).join(' · ') + (p.note ? ` (${p.note})` : '')
+  async function add(ps: Proposal[]) {
+    setError(''); setBusy(true)
+    try {
+      for (const p of ps) await api.post('results/', { project: d.project, type: type.id, experiment: experimentId, sample: p.sample, dataset: d.id, values: p.values, note: p.note })
+      track('results from data'); load(); onAdded()
+    } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
+  }
+  return (
+    <div className="note results-from-file">
+      <b>For the results{rows.length > 1 ? ` (${rows.length} rows)` : ''}:</b>
+      {rows.length === 1 ? <span> {show(rows[0])}</span> : <ul>{rows.map((p, i) => <li key={i}>{show(p)}</li>)}</ul>}
+      {write && <button className="small primary" disabled={busy} onClick={() => add(rows)}>{had ? '＋ Add again' : rows.length > 1 ? '＋ Add them to the results' : '＋ Add to the results'}</button>}
+      {had > 0 && <span className="muted small"> · already in the results ({had} row{had > 1 ? 's' : ''} from this file)</span>}
+      {error && <span className="error small"> {error}</span>}
     </div>
   )
 }

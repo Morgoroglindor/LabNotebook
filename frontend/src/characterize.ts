@@ -60,6 +60,8 @@ export async function characterize(datasets: Dataset[], opts: { smiles?: string;
           if (top) { out.push({ rank: 0, ...msLine(top.mz, v.ms.t, f) }); ms = true }
         } catch { /* no MS line */ }
       }
+    } else if (s.kind === 'nmr' && s.text) {
+      out.push({ rank: -0.5 + (s.nucleus === '1H' ? 0 : 0.1), label: s.label, text: s.text })
     } else if (s.kind === 'spectra' && s.traces?.length) {
       const t = s.traces[0]
       if (t.kind === 'fluorescence' && t.lambda_max) out.push({ rank: 3, label: `Fluorescence (λex ${t.excitation_nm ?? '?'} nm)`, text: `λem ${t.lambda_max.toFixed(0)} nm.` })

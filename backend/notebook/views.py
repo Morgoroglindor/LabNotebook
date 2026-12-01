@@ -583,7 +583,7 @@ class DatasetViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.Up
             with ds.file.open('rb') as src, open(path, 'wb') as out:
                 shutil.copyfileobj(src, out)
             before = (ds.reader, ds.status)
-            ds.hint = request.data.get('hint', 'auto') if request.data.get('hint') in ('auto', 'lc', 'spectrum') else 'auto'
+            ds.hint = request.data.get('hint', 'auto') if request.data.get('hint') in ('auto', 'lc', 'spectrum', 'cv', 'plate', 'nmr') else 'auto'
             result = reading.read_now(ds, path, ds.hint)
             ds.save()
             reading.save_derived(ds, result)
@@ -644,6 +644,39 @@ class DatasetViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.Up
     def lc_tic(self, request, pk=None):
         arrays, _meta = self._data('lc')
         return Response(lc.tic(arrays, request.query_params.get('event')))
+
+    @action(detail=True, url_path='results')
+    def results_from_data(self, request, pk=None):
+        """Rows for a kind's results table from what was read (GET ?type=<id>): λmax, E1/2, IC50 …"""
+        from .from_data import proposals
+        from .views_types import project_types
+        ds = self.get_object()
+        t = project_types(ds.owner_project).filter(pk=int(_float(request.query_params.get('type')) or 0)).first()
+        if t is None:
+            raise ValidationError({'type': 'Not a kind of this project.'})
+        return Response(proposals(ds, t.columns) if ds.status == Dataset.PARSED else [])
+
+    @action(detail=True, methods=['post'], url_path='plate')
+    def plate_fit(self, request, pk=None):
+        """A plate's layout (which wells are blanks, controls, which compound at which concentration) and the
+        dose-response fits made from it, kept with the file."""
+        from .instruments import plate
+        ds = self.get_object()
+        require_write(request.user, ds.owner_project)
+        if ds.technique != Dataset.PLATE or ds.status != Dataset.PARSED:
+            raise ValidationError('Not a read plate.')
+        layout = request.data.get('layout')
+        if not isinstance(layout, dict) or not isinstance(layout.get('wells'), dict) or len(layout['wells']) > 1536:
+            raise ValidationError({'layout': 'Which wells are blanks, controls and samples.'})
+        try:
+            fit = plate.fit(ds.summary, layout)
+        except ValueError as e:
+            raise ValidationError(str(e))
+        ds.analysis = dict(layout=layout, fit=fit)
+        ds.save(update_fields=['analysis'])
+        audit(request.user, 'plate analysed', dataset=ds, name=ds.original_name,
+              ic50={g['name']: g.get('ic50') for g in fit['groups']})
+        return Response(DatasetSerializer(ds).data)
 
     @action(detail=True, url_path='spectra')
     def spectra_view(self, request, pk=None):
@@ -719,7 +752,7 @@ def store_upload(request, sample, up, hint, via='', experiment=None):
         experiment = experiment or (sample.experiment if sample is not None else None)
         ds = Dataset(sample=sample, experiment=experiment, project=(experiment or sample).project,
                      original_name=name, size=up.size, sha256=h.hexdigest(), uploaded_by=request.user,
-                     hint=hint if hint in ('auto', 'lc', 'spectrum') else 'auto')
+                     hint=hint if hint in ('auto', 'lc', 'spectrum', 'cv', 'plate', 'nmr') else 'auto')
         later = reading.in_background(up.size)
         result = None
         if later:

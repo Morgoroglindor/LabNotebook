@@ -21,8 +21,9 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgres://labnotebook:${POSTGRES_PASSWORD}@db:5432/labnotebook
-      DJANGO_ALLOWED_HOSTS: ${DOMAIN},backend,localhost,${LAN_ADDRESS:-127.0.0.1}
-      DJANGO_CSRF_TRUSTED_ORIGINS: https://${DOMAIN},https://${LAN_ADDRESS:-127.0.0.1},${TUNNEL_ORIGIN:-https://localhost}
+      DJANGO_ALLOWED_HOSTS: ${DOMAIN},backend,localhost,${LAN_ADDRESS:-127.0.0.1},${PUBLIC_HOST:-localhost}
+      DJANGO_CSRF_TRUSTED_ORIGINS: https://${DOMAIN},https://${LAN_ADDRESS:-127.0.0.1},${TUNNEL_ORIGIN:-https://localhost},https://${PUBLIC_HOST:-localhost}
+      PUBLIC_HOST: ${PUBLIC_HOST:-}
       MEDIA_ROOT: /data/media
       BACKUP_DIR: /backups                 # read only: the Status page shows the last backup (deploy/backup.sh)
     volumes:
@@ -57,6 +58,40 @@ services:
     profiles: [tunnel]
     restart: "no"
     command: tunnel --no-autoupdate --url https://web:443 --http-host-header localhost --origin-server-name localhost --no-tls-verify
+    depends_on:
+      - web
+
+  # The fixed address (named Cloudflare tunnel): https://PUBLIC_HOST, the same every day, run with the token Cloudflare
+  # gives for the tunnel (TUNNEL_TOKEN in .env). In Cloudflare: the tunnel's public hostname = PUBLIC_HOST, its service
+  # = HTTP web:8081. Started by tools/lan/tunnel.ps1 when .env has the token; restarts by itself.
+  named-tunnel:
+    image: cloudflare/cloudflared:latest
+    profiles: [named]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      - web
+
+  # The fixed address without a domain of one's own (Tailscale Funnel): https://labnotebook.<tailnet>.ts.net, the same
+  # every day. Needs a free Tailscale account and its auth key (TS_AUTHKEY in .env, used once: the node's identity is
+  # then kept in the tailscale volume). Funnel serves the HTTPS to the world and passes requests to Caddy's internal
+  # http://web:8081. Started by tools/lan/tunnel.ps1 when .env has the key; restarts by itself.
+  funnel:
+    image: tailscale/tailscale:latest
+    profiles: [funnel]
+    restart: unless-stopped
+    hostname: labnotebook
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_HOSTNAME: ${TS_HOSTNAME:-labnotebook}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "true"
+      TS_SERVE_CONFIG: /config/serve.json
+    volumes:
+      - tailscale:/var/lib/tailscale
+      - ./deploy/tailscale-serve.json:/config/serve.json:ro
     depends_on:
       - web
 
@@ -98,3 +133,4 @@ volumes:
   media:
   caddy_data:
   caddy_config:
+  tailscale:

@@ -2,6 +2,7 @@
 family trees.
 
     /lc-methods/?project=                      HPLC methods (CRUD; writers of the project)
+    /plate-layouts/?project=                   plate layouts kept for the next plates
     /plan/?project=&who=me|all                 plan cards of the visible projects; POST /plan/<id>/start/ makes the entry
     POST /si/  {project, title, entries: [...]} the SI of a paper or chapter as one Word document
     GET  /lab-reactions/?exclude=<entry id>    every reaction of the visible projects (for "the lab has done this before")
@@ -16,7 +17,7 @@ from rest_framework.decorators import action, api_view
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.response import Response
 
-from .models import Experiment, LCMethod, PlanCard, Sample, audit
+from .models import Experiment, LCMethod, PlanCard, PlateLayout, Sample, audit
 from .permissions import can_write, visible_projects
 from .serializers import UserSerializer
 
@@ -62,6 +63,43 @@ class LCMethodViewSet(viewsets.ModelViewSet):
         serializer.validated_data.pop('project', None)
         m = serializer.save()
         audit(self.request.user, 'HPLC method changed', project=m.project, name=m.name)
+
+
+# ---------------------------------------------------------------------------------------------------- plate layouts
+class PlateLayoutSerializer(serializers.ModelSerializer):
+    created_by = UserSerializer(read_only=True)
+
+    class Meta:
+        model = PlateLayout
+        fields = ['id', 'project', 'name', 'form', 'created_by', 'created_at']
+        read_only_fields = ['created_by', 'created_at']
+
+    def validate_form(self, v):
+        if not isinstance(v, dict) or len(str(v)) > 20000:
+            raise serializers.ValidationError('A plate layout: the form of the plate view.')
+        return v
+
+
+class PlateLayoutViewSet(viewsets.ModelViewSet):
+    """/plate-layouts/?project=: the project's kept plate layouts; writers add and remove them."""
+    serializer_class = PlateLayoutSerializer
+    http_method_names = ['get', 'post', 'delete']
+
+    def get_queryset(self):
+        qs = PlateLayout.objects.filter(project__in=visible_projects(self.request.user)).select_related('created_by')
+        if self.request.query_params.get('project'):
+            qs = qs.filter(project_id=self.request.query_params['project'])
+        return qs
+
+    def perform_create(self, serializer):
+        _writable(self.request, serializer.validated_data.get('project'))
+        t = serializer.save(created_by=self.request.user)
+        audit(self.request.user, 'plate layout kept', project=t.project, name=t.name)
+
+    def perform_destroy(self, instance):
+        _writable(self.request, instance.project)
+        audit(self.request.user, 'plate layout removed', project=instance.project, name=instance.name)
+        instance.delete()
 
 
 # ------------------------------------------------------------------------------------------------------ plan board

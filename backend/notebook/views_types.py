@@ -7,9 +7,11 @@ PATCH  types/<id>/                             the same people change it
 DELETE types/<id>/                             only if no entry and no result uses it (else it is archived)
 POST   types/<id>/tab/                         {project, show}: a project shows a lab-wide type as a tab of its Data
 GET    results/?project=<id>&type=<id>         the rows of a type's results table in a project
-POST   results/                                {project, type, experiment?, sample?, values, note}
+POST   results/                                {project, type, experiment?, sample?, dataset?, values, note}
 PATCH  results/<id>/, DELETE results/<id>/     not once the row's entry is signed
 GET    results/export/?project=<id>&type=<id>  the table as CSV
+GET    results/columns/                        the results columns of every project one sees (by name and unit)
+GET    results/find/?label=&unit=&min=&max=&q=  rows of every project one sees: IC50 below 10 µM, E1/2 0.2-0.4 V …
 """
 import csv
 import io
@@ -169,6 +171,8 @@ class ResultRowViewSet(mixins.ListModelMixin, mixins.CreateModelMixin, mixins.Up
         d = serializer.validated_data
         project = _project(self.request, self.request.data.get('project'))
         values = self._check(project, d.get('type'), d.get('experiment'), d.get('sample'), d.get('values'))
+        if d.get('dataset') is not None and d['dataset'].owner_project.pk != project.pk:
+            raise ValidationError({'dataset': 'Not a data file of this project.'})
         row = serializer.save(project=project, values=values, created_by=self.request.user)
         audit(self.request.user, 'result added', project=project, experiment=row.experiment, type=row.type.name, values=values)
 
@@ -193,6 +197,64 @@ class ResultRowViewSet(mixins.ListModelMixin, mixins.CreateModelMixin, mixins.Up
         audit(self.request.user, 'result removed', project=row.project, experiment=row.experiment, type=row.type.name,
               values=row.values)
         row.delete()
+
+    @action(detail=False)
+    def columns(self, request):
+        """The results columns of every project one sees, joined by name and unit (IC50 in µM of an Assay and of a
+        project's own MTT kind are one): what can be searched across projects."""
+        rows = ResultRow.objects.filter(project__in=visible_projects(request.user)).select_related('type')
+        seen = {}
+        for r in rows:
+            for c in r.type.columns:
+                if c['key'] not in r.values:
+                    continue
+                k = (c['label'].strip().lower(), c.get('unit', ''))
+                e = seen.setdefault(k, dict(label=c['label'].strip(), unit=c.get('unit', ''), kind=c.get('kind', 'number'),
+                                            kinds=set(), count=0))
+                e['kinds'].add(r.type.name)
+                e['count'] += 1
+        out = [dict(v, kinds=sorted(v['kinds'])) for v in seen.values()]
+        return Response(sorted(out, key=lambda x: (-x['count'], x['label'].lower())))
+
+    @action(detail=False)
+    def find(self, request):
+        """Rows of every project one sees whose column (by name and unit) is between min and max, or contains the text;
+        each with its project, kind, entry, sample and the row's other values. GET ?label=IC50&unit=µM&max=10&q=Bx"""
+        p = request.query_params
+        label, unit = (p.get('label') or '').strip().lower(), p.get('unit')
+        if not label:
+            raise ValidationError({'label': 'Which column?'})
+
+        def num(v):
+            try:
+                return float(str(v).replace(',', '.'))
+            except (TypeError, ValueError):
+                return None
+        lo, hi, q = num(p.get('min')), num(p.get('max')), (p.get('q') or '').strip().lower()
+        out = []
+        rows = ResultRow.objects.filter(project__in=visible_projects(request.user)).select_related(
+            'project', 'type', 'experiment', 'sample')
+        for r in rows:
+            col = next((c for c in r.type.columns if c['label'].strip().lower() == label and (unit is None or c.get('unit', '') == unit)), None)
+            if col is None or col['key'] not in r.values:
+                continue
+            v = r.values[col['key']]
+            if lo is not None or hi is not None:
+                x = num(v)
+                if x is None or (lo is not None and x < lo) or (hi is not None and x > hi):
+                    continue
+            others = {c['label']: r.values[c['key']] for c in r.type.columns if c['key'] != col['key'] and c['key'] in r.values}
+            if q and q not in ' '.join(str(x) for x in [v, r.note, *others.values(), r.sample.code if r.sample else '',
+                                                         r.sample.name if r.sample else '', r.experiment.title if r.experiment else '']).lower():
+                continue
+            out.append(dict(id=r.id, value=v, unit=col.get('unit', ''), others=others, note=r.note,
+                            project=r.project.code, project_id=r.project_id, kind=r.type.name, kind_icon=r.type.icon,
+                            entry=r.experiment_id, entry_code=r.experiment.code if r.experiment else None,
+                            entry_title=r.experiment.title if r.experiment else '', sample=r.sample_id,
+                            sample_code=r.sample.code if r.sample else None, dataset=r.dataset_id, at=r.created_at))
+        numeric = all(num(x['value']) is not None for x in out)
+        out.sort(key=(lambda x: num(x['value'])) if numeric else (lambda x: str(x['value']).lower()))
+        return Response(out[:2000])
 
     @action(detail=False)
     def export(self, request):

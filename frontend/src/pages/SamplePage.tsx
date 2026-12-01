@@ -103,6 +103,9 @@ export default function SamplePage() {
                 <option value="auto">Read as: automatic</option>
                 <option value="lc">Read as: chromatogram (LC viewer)</option>
                 <option value="spectrum">Read as: spectra (Xpectra)</option>
+                <option value="cv">Read as: voltammogram</option>
+                <option value="nmr">Read as: NMR (JCAMP)</option>
+                <option value="plate">Read as: plate reader</option>
               </select>
               <button className="primary" onClick={() => input.current?.click()}>Upload files</button>
               <input ref={input} type="file" multiple hidden onChange={e => { if (e.target.files) upload(e.target.files); e.target.value = '' }} />

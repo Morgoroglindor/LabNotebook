@@ -214,6 +214,27 @@ the lab's own programs:
 - **Bench mode** (📱 Bench on an entry): big buttons for a phone at the bench, gloves on: its timers, checklist, a
   photo, a quick note with the time. **Dictation** (🎤, off until turned on in Your account): the browser's own speech
   recognition, which sends the sound to its maker (Google, Apple); the notebook only gets the text.
+- **Results from the data**: a file in an entry offers its row for the kind's results table (`datasets/<id>/results/?type=`,
+  `notebook/from_data.py`; columns matched by key or label). Voltammograms are read by `instruments/electrochem.py`
+  (CH Instruments, Gamry, BioLogic, Autolab, plain tables: Epa, Epc, E1/2, ΔEp, scan rate); plate reader exports by
+  `instruments/plate.py` (grids or well lists, 6–384 wells) with a four-parameter logistic fit per compound
+  (`POST datasets/<id>/plate/` {layout}). `python manage.py read_again [--technique uv-vis]` reads stored files again
+  after a reader fix. Each kind lists its own condition fields (`ExperimentType.conditions`).
+- **NMR** (`instruments/nmr.py`): Bruker experiments (zip of the folder; processed `pdata/1/1r`) and NMR JCAMP-DX; ¹H
+  multiplets (lines within 20 Hz), J, integrals scaled to whole protons, solvent residuals named; the SI line in
+  `summary.text`. JEOL `.jdf` is refused with how to export JCAMP.
+- **Calculations** (`frontend/src/components/Calculations.tsx`): potentials vs Fc/Fc⁺ and SHE, Randles–Ševčík from a
+  scan-rate series, relative quantum yield; ε in `from_data.py` from the entry's concentration and path length.
+- **Plates**: kept layouts (`PlateLayout`, `plate-layouts/`); kinetic plates (`summary.kinetics`) fitted on slope, final
+  read or AUC (`layout.measure`, `layout.window`).
+- **Results across projects**: `results/columns/`, `results/find/`, page `/results`.
+- **Figures for papers** (`frontend/src/figure.ts`): every plot's toolbar exports SVG / 600-dpi PNG in one style.
+- **Fixed public address** (optional): a named Cloudflare tunnel (`named-tunnel` service, profile `named`) run with
+  `TUNNEL_TOKEN`, serving `PUBLIC_HOST` through Caddy's internal `http://web:8081`; `tools/lan/tunnel.ps1` uses it
+  instead of a quick link when `.env` has both. Without a domain: Tailscale Funnel (`funnel` service, profile
+  `funnel`, `deploy/tailscale-serve.json`): with `TS_AUTHKEY` in `.env`, `tunnel.ps1` starts it, asks Tailscale for
+  the address (`labnotebook.<tailnet>.ts.net`) and writes it as `PUBLIC_HOST` and `TUNNEL_ORIGIN` (so `autostart.ps1`
+  watches it). Needs, in Tailscale's admin console: HTTPS certificates on (DNS page) and Funnel allowed (Access controls).
 - **Kinds of experiment**: every entry is a Synthesis (reaction drawn in Kekulex, stoichiometry, conditions), an
   Assay, a Spectroscopy or Electrochemistry measurement, General, or a kind the lab (PIs, lab managers) or a project
   (its owners) added. The kind decides the entry's sections, the headings it starts with and the columns of its results

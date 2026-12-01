@@ -9,6 +9,7 @@ import ScanButton from './components/ScanButton'
 import Shortcuts from './components/Shortcuts'
 import FeedbackPage from './pages/FeedbackPage'
 import ComparePage from './pages/ComparePage'
+import ResultsSearchPage from './pages/ResultsSearchPage'
 import SearchPage from './pages/SearchPage'
 import CalibrationPage from './pages/CalibrationPage'
 import KeysPage from './pages/KeysPage'
@@ -61,6 +62,7 @@ export default function App() {
           <TimerTray />
           <ScanButton />
           <Link to="/library" className="icon calendar-link" title="Library: the lab's past papers, theses and procedures" aria-label="Library">📚</Link>
+          <Link to="/results" className="icon calendar-link" title="Results across projects: every IC50, E1/2, λmax … by value" aria-label="Results across projects">📊</Link>
           <Link to="/plan" className="icon calendar-link" title="Plan: the week's experiments" aria-label="Plan">🗂</Link>
           <Link to="/calendar" className="icon calendar-link" title="Calendar: the entries of each day" aria-label="Calendar">📅</Link>
           {readsAll(user) && <Link to="/supervision" className="icon calendar-link" title="Supervision: the people below you, and what waits for you" aria-label="Supervision">👥</Link>}
@@ -85,6 +87,7 @@ export default function App() {
           <Route path="/e/:id/procedure" element={<ProcedurePage />} />
           <Route path="/s/:id" element={<SamplePage />} />
           <Route path="/compare" element={<ComparePage />} />
+          <Route path="/results" element={<ResultsSearchPage />} />
           <Route path="/search" element={<SearchPage />} />
           <Route path="/p/:id/summary" element={<SummaryPage />} />
           <Route path="/s/:id/label" element={<LabelPage />} />

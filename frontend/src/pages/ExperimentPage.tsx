@@ -73,6 +73,7 @@ export default function ExperimentPage() {
   const baseVersion = useRef(0)
   const timer = useRef<number | undefined>(undefined)
   const [editorKey, setEditorKey] = useState(0)
+  const [resultsKey, setResultsKey] = useState(0)          // rows added from a data file
   const [drawingKey, setDrawingKey] = useState(0)        // a drawing put in from outside Kekulex (a library procedure)          // remounts the editors after a reload from the server
   const projectRef = useRef<number | null>(null)
   const [oldDraft, setOldDraft] = useState<(Draft & { now: number }) | null>(null)
@@ -323,7 +324,7 @@ export default function ExperimentPage() {
           {hasSection(exp.type_detail, 'conditions') && (molecules.some(m => m.role) || !hasSection(exp.type_detail, 'drawing')) && (
             <section className="sheet-section">
               <div className="section-head"><h2 className="rule-title">{hasSection(exp.type_detail, 'drawing') ? 'Reaction conditions' : 'Conditions'}</h2><span className="muted small">fields, so the project's tabs can compare them</span></div>
-              <ConditionsPanel value={exp.conditions || {}} editable={write} onChange={conditions => { setExp({ ...exp, conditions }); change({ conditions }) }} />
+              <ConditionsPanel value={exp.conditions || {}} fields={exp.type_detail?.conditions} editable={write} onChange={conditions => { setExp({ ...exp, conditions }); change({ conditions }) }} />
             </section>
           )}
 
@@ -343,11 +344,12 @@ export default function ExperimentPage() {
             <section className="sheet-section">
               <div className="section-head"><h2 className="rule-title">Results</h2>
                 <span className="muted small">{exp.type_detail.icon} {exp.type_detail.name}: also on the project's Data, tab “{exp.type_detail.name}”</span></div>
-              <ResultsTable project={exp.project} type={exp.type_detail} experiment={{ id: exp.id, code: exp.code, locked: exp.locked }} editable={write} compact />
+              <ResultsTable project={exp.project} type={exp.type_detail} experiment={{ id: exp.id, code: exp.code, locked: exp.locked }} editable={write} compact reload={resultsKey} />
             </section>
           )}
 
-          <EntryData experimentId={exp.id} samples={exp.samples} datasets={datasets} write={write} onChanged={loadSide} />
+          <EntryData experimentId={exp.id} samples={exp.samples} datasets={datasets} write={write} onChanged={loadSide}
+            type={exp.type_detail} onResults={() => setResultsKey(k => k + 1)} conditions={(exp.conditions || {}) as Record<string, string>} />
 
           <section className="sheet-section">
             <div className="section-head"><h2 className="rule-title">Notebook</h2>

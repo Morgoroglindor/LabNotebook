@@ -565,6 +565,17 @@ def test_status_shows_the_testers_link(project, ana, monkeypatch):
     assert 'lan' not in [a['kind'] for a in r['addresses']]
 
 
+def test_status_shows_the_fixed_address_once(project, ana, monkeypatch):
+    ana.is_staff = True
+    ana.save()
+    monkeypatch.setenv('PUBLIC_HOST', 'labnotebook.tail1234.ts.net')
+    monkeypatch.setenv('TUNNEL_ORIGIN', 'https://labnotebook.tail1234.ts.net')      # tunnel.ps1 writes both
+    r = client_for(ana).get('/api/status/').data
+    urls = [a['url'] for a in r['addresses']]
+    assert r['addresses'][0] == dict(kind='public', url='https://labnotebook.tail1234.ts.net', label='Fixed link (any network)')
+    assert urls.count('https://labnotebook.tail1234.ts.net') == 1
+
+
 def test_administrators_make_accounts_and_reset_passwords(project, ana, bruno):
     assert client_for(bruno).post('/api/accounts/', {'username': 'carla'}, format='json').status_code == 403
     ana.is_staff = True

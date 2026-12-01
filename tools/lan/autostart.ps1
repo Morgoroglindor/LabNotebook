@@ -25,6 +25,10 @@ function Log($text) {
 function Compose { $ErrorActionPreference = 'Continue'; wsl.exe -d Debian -u root --cd "$project" -- docker compose --profile tunnel @args 2>&1 | ForEach-Object { "$_" } }
 function Origin { ((Get-Content $envFile -ErrorAction SilentlyContinue) | Where-Object { $_ -match '^TUNNEL_ORIGIN=' }) -replace '^TUNNEL_ORIGIN=', '' }
 function Answers($url) {
+    # as the rest of the world sees it: public DNS (over HTTPS), so a Tailscale app on this PC, which would send the
+    # request inside the tailnet instead of through Funnel, does not make a working address look dead
+    $code = & curl.exe -s -m 20 -o NUL -w '%{http_code}' --doh-url https://cloudflare-dns.com/dns-query $url 2>$null
+    if ($code -eq '200') { return $true }
     try { return (Invoke-WebRequest $url -UseBasicParsing -TimeoutSec 15).StatusCode -eq 200 } catch { return $false }
 }
 function Notify($title, $text) {

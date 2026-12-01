@@ -45,6 +45,12 @@
 	import notebook
 }
 
+# For the named Cloudflare tunnel only (its fixed address: PUBLIC_HOST): plain HTTP inside Docker's network, never
+# published on the PC. Cloudflare serves the HTTPS to the world.
+http://:8081 {
+	import notebook
+}
+
 # The PC's address on the local network (LAN_ADDRESS, set by tools/lan/share.ps1) so others on the same network can
 # test the notebook served from this PC. Caddy makes its own certificate for it: browsers warn once.
 {$LAN_ADDRESS:127.0.0.1} {

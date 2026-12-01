@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { figColors, useDark } from '../theme'
+import { figureButtons } from '../figure'
 
 /** A Plotly chart drawn like the desktop programs' matplotlib plots: a full frame, ticks inside, no zero lines,
  *  the theme's figure colours. onClickX gets the x of a click (to move a cursor); wheel zoom, box zoom by dragging,
@@ -50,6 +51,7 @@ export default function Chart({ data, layout = {}, height = 320, onClickX, grid 
       Plotly.react(el.current, data, full, {
         responsive: true, displaylogo: false, scrollZoom: true,
         modeBarButtonsToRemove: ['lasso2d', 'select2d', 'autoScale2d'], toImageButtonOptions: { format: 'svg', scale: 1 },
+        modeBarButtonsToAdd: figureButtons(() => String(layout.title?.text || '')),
       })
       const gd = el.current as any
       if (!gd.__clickBound) {
